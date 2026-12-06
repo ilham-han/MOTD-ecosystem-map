@@ -215,6 +215,53 @@ button:hover,
   margin-top: 8px;
 }
 
+.projects-panel > label {
+  margin-top: 4px;
+}
+
+.project-list {
+  display: grid;
+  gap: 6px;
+  max-height: 232px;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.project-item {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 11px;
+  text-align: start;
+  background: #fffdf7;
+  border-color: var(--line);
+  border-inline-start-width: 4px;
+}
+
+.project-item.active {
+  border-color: var(--accent);
+  background: #e2f0dc;
+}
+
+.project-item-name {
+  font-size: 13px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.project-item-meta {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.full-width {
+  width: 100%;
+  margin-top: 8px;
+}
+
 .file-button {
   position: relative;
   text-align: center;

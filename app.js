@@ -24,11 +24,25 @@ const SEED_LINKS = [
   { source: "hollowQueen", target: "glassAnt", type: "hosts" },
 ];
 
-let state = normalizeState(JSON.parse(localStorage.getItem("motd-ecosystem-map")) || buildSeed());
-let selectedId = state.organisms[0]?.id || null;
+// Data format written by this version. Older saves (no version) may use percentage coordinates.
+const DATA_VERSION = 2;
+const DEFAULT_VIEW = { scale: 0.72, x: 60, y: 60 };
+const ACTIVE_PROJECT_KEY = "motd-active-project";
+const LEGACY_STATE_KEY = "motd-ecosystem-map";
+const LEGACY_VIEW_KEY = "motd-ecosystem-view";
+const LEGACY_MIGRATED_KEY = "motd-legacy-migrated";
+const SAVE_DELAY_MS = 400;
+
+let projects = [];
+let activeProject = null;
+let state = { organisms: [], links: [] };
+let selectedId = null;
 let labelsVisible = true;
-let view = JSON.parse(localStorage.getItem("motd-ecosystem-view")) || { scale: 0.72, x: 60, y: 60 };
+let view = { ...DEFAULT_VIEW };
 let undoStack = [];
+let contentChanged = false;
+let saveTimer = null;
+let saveErrorShown = false;
 
 const shell = document.querySelector(".app-shell");
 const viewport = document.querySelector("#canvas-viewport");
@@ -42,20 +56,63 @@ const linkTarget = document.querySelector("#link-target");
 const detailForm = document.querySelector("#detail-form");
 const emptyDetail = document.querySelector("#empty-detail");
 const checks = document.querySelector("#checks");
+const projectList = document.querySelector("#project-list");
+const projectNameInput = document.querySelector("#project-name");
+const projectTitle = document.querySelector("#project-title");
 
+// Copies the working map into the active project and writes it to storage shortly after.
+// Content edits (anything that pushes an undo step) also bump the project's "last edited" time.
 function save() {
-  localStorage.setItem("motd-ecosystem-map", JSON.stringify(state));
-  localStorage.setItem("motd-ecosystem-view", JSON.stringify(view));
+  if (!activeProject) return;
+  activeProject.organisms = state.organisms;
+  activeProject.links = state.links;
+  activeProject.view = { ...view };
+  if (contentChanged) {
+    activeProject.updatedAt = Date.now();
+    contentChanged = false;
+    renderProjects();
+  }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, SAVE_DELAY_MS);
+}
+
+function flushSave() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!activeProject) return Promise.resolve();
+  return ProjectStore.put(serializeProject(activeProject)).catch(reportSaveError);
+}
+
+function reportSaveError(error) {
+  console.error("Could not save project", error);
+  if (saveErrorShown) return;
+  saveErrorShown = true;
+  window.alert(t("saveError"));
+}
+
+function serializeProject(project) {
+  return {
+    id: project.id,
+    name: project.name,
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+    version: DATA_VERSION,
+    organisms: project.organisms,
+    links: project.links,
+    view: project.view,
+  };
 }
 
 function pushUndo() {
   undoStack.push(JSON.stringify(state));
   if (undoStack.length > 80) undoStack.shift();
+  contentChanged = true;
 }
 
 function undo() {
   const previous = undoStack.pop();
   if (!previous) return;
+  contentChanged = true;
   state = normalizeState(JSON.parse(previous));
   selectedId = state.organisms.some((organism) => organism.id === selectedId) ? selectedId : state.organisms[0]?.id || null;
   render();
@@ -69,6 +126,7 @@ function render() {
   renderChecks();
   applyView();
   renderToggleLabels();
+  renderProjects();
   document.querySelector("#map-summary").textContent = state.organisms.length
     ? t("mapSummary", { organisms: I18N.formatNumber(state.organisms.length), links: I18N.formatNumber(state.links.length) })
     : t("mapIntro");
@@ -345,13 +403,6 @@ document.querySelector("#remove-image").addEventListener("click", () => {
   render();
 });
 
-document.querySelector("#seed-world").addEventListener("click", () => {
-  pushUndo();
-  state = buildSeed();
-  selectedId = state.organisms[0].id;
-  render();
-});
-
 document.querySelector("#clear-world").addEventListener("click", () => {
   pushUndo();
   state = { organisms: [], links: [] };
@@ -419,12 +470,22 @@ document.querySelector("#zoom-reset").addEventListener("click", () => {
 });
 
 document.querySelector("#export-world").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  if (!activeProject) return;
+  save();
+  const data = {
+    name: activeProject.name,
+    version: DATA_VERSION,
+    exportedAt: new Date().toISOString(),
+    organisms: state.organisms,
+    links: state.links,
+    view,
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = "motd-ecosystem-map.json";
+  link.download = `${slugify(activeProject.name) || "motd-ecosystem-map"}.json`;
   link.click();
-  URL.revokeObjectURL(link.href);
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
 
 document.querySelector("#import-world").addEventListener("change", async (event) => {
@@ -441,11 +502,222 @@ document.querySelector("#import-world").addEventListener("change", async (event)
     window.alert(t("importError"));
     return;
   }
-  pushUndo();
-  state = normalizeState(imported);
-  selectedId = state.organisms[0]?.id || null;
-  render();
+  // An imported file always becomes a new project, so it never overwrites the current world.
+  const name = (typeof imported.name === "string" && imported.name.trim()) || file.name.replace(/\.json$/i, "") || t("untitledWorld");
+  const project = createProject(name, imported, {
+    legacy: imported.version !== DATA_VERSION,
+    view: isValidView(imported.view) ? imported.view : DEFAULT_VIEW,
+  });
+  await addProject(project);
 });
+
+// ---------- Projects ----------
+
+projectList.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-project-id]");
+  if (!button || button.dataset.projectId === activeProject?.id) return;
+  openProject(button.dataset.projectId);
+});
+
+projectNameInput.addEventListener("input", () => {
+  if (!activeProject) return;
+  activeProject.name = projectNameInput.value;
+  contentChanged = true;
+  save();
+});
+
+projectNameInput.addEventListener("change", () => {
+  if (!activeProject) return;
+  activeProject.name = projectNameInput.value.trim() || t("untitledWorld");
+  projectNameInput.value = activeProject.name;
+  contentChanged = true;
+  save();
+});
+
+document.querySelector("#new-project").addEventListener("click", async () => {
+  await addProject(createProject(t("untitledWorld")));
+  projectNameInput.focus();
+  projectNameInput.select();
+});
+
+document.querySelector("#seed-world").addEventListener("click", async () => {
+  await addProject(createProject(t("seedProjectName"), buildSeed()));
+});
+
+document.querySelector("#duplicate-project").addEventListener("click", async () => {
+  if (!activeProject) return;
+  save();
+  const copy = JSON.parse(JSON.stringify({ organisms: state.organisms, links: state.links }));
+  await addProject(createProject(t("copyName", { name: activeProject.name }), copy, { view }));
+});
+
+document.querySelector("#delete-project").addEventListener("click", async () => {
+  if (!activeProject || !window.confirm(t("confirmDelete", { name: activeProject.name }))) return;
+  const removed = activeProject;
+  // Drop any pending write first, or it would put the deleted project back.
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  activeProject = null;
+  projects = projects.filter((project) => project.id !== removed.id);
+  try {
+    await ProjectStore.remove(removed.id);
+  } catch (error) {
+    reportSaveError(error);
+  }
+  if (!projects.length) {
+    const blank = createProject(t("untitledWorld"));
+    projects.push(blank);
+    await ProjectStore.put(serializeProject(blank)).catch(reportSaveError);
+  }
+  openProject(mostRecentProject().id);
+});
+
+function createProject(name, data = { organisms: [], links: [] }, options = {}) {
+  const now = Date.now();
+  const normalized = normalizeState(data, { legacy: Boolean(options.legacy) });
+  return {
+    id: createId(),
+    name,
+    createdAt: now,
+    updatedAt: now,
+    organisms: normalized.organisms,
+    links: normalized.links,
+    view: { ...DEFAULT_VIEW, ...(options.view || {}) },
+  };
+}
+
+function hydrateProject(record) {
+  const normalized = normalizeState(record, { legacy: record.version !== DATA_VERSION });
+  return {
+    id: record.id,
+    name: typeof record.name === "string" && record.name.trim() ? record.name : t("untitledWorld"),
+    createdAt: Number(record.createdAt) || Date.now(),
+    updatedAt: Number(record.updatedAt) || Number(record.createdAt) || Date.now(),
+    organisms: normalized.organisms,
+    links: normalized.links,
+    view: isValidView(record.view) ? { ...record.view } : { ...DEFAULT_VIEW },
+  };
+}
+
+async function addProject(project) {
+  if (saveTimer) flushSave();
+  projects.push(project);
+  try {
+    await ProjectStore.put(serializeProject(project));
+  } catch (error) {
+    reportSaveError(error);
+  }
+  openProject(project.id);
+}
+
+function openProject(id) {
+  if (activeProject && saveTimer) flushSave();
+  const project = projects.find((item) => item.id === id) || mostRecentProject();
+  if (!project) return;
+  activeProject = project;
+  state = { organisms: project.organisms, links: project.links };
+  view = { ...DEFAULT_VIEW, ...project.view };
+  selectedId = state.organisms[0]?.id || null;
+  // Undo history belongs to one world; never undo into another project.
+  undoStack = [];
+  contentChanged = false;
+  try {
+    localStorage.setItem(ACTIVE_PROJECT_KEY, project.id);
+  } catch (error) {
+    // Not critical: the most recent project opens next time instead.
+  }
+  render();
+}
+
+function mostRecentProject() {
+  return [...projects].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+}
+
+function renderProjects() {
+  const sorted = [...projects].sort((a, b) => b.updatedAt - a.updatedAt);
+  projectList.innerHTML = sorted
+    .map((project) => {
+      const active = project.id === activeProject?.id;
+      const meta = `${I18N.plural("organismCount", project.organisms.length)} · ${I18N.formatDate(project.updatedAt)}`;
+      return `<li>
+        <button type="button" class="project-item${active ? " active" : ""}" data-project-id="${project.id}" aria-current="${active}">
+          <span class="project-item-name" dir="auto">${escapeHtml(project.name.trim() || t("untitledWorld"))}</span>
+          <span class="project-item-meta">${escapeHtml(meta)}</span>
+        </button>
+      </li>`;
+    })
+    .join("");
+  const name = activeProject ? activeProject.name : "";
+  if (document.activeElement !== projectNameInput) projectNameInput.value = name;
+  if (!activeProject) return;
+  projectTitle.textContent = name.trim() || t("untitledWorld");
+  document.title = `${name.trim() || t("untitledWorld")} · MOTD Ecosystem Map`;
+}
+
+function isValidView(value) {
+  return Boolean(value) && [value.scale, value.x, value.y].every((number) => Number.isFinite(Number(number))) && Number(value.scale) > 0;
+}
+
+function slugify(value) {
+  return String(value)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+// First run with this version: turn the single map saved by older versions into the first project,
+// or start with the Ant World example. The old keys are left in place as a backup.
+function createInitialProject() {
+  let legacyState = null;
+  let legacyView = null;
+  try {
+    if (!localStorage.getItem(LEGACY_MIGRATED_KEY)) {
+      legacyState = JSON.parse(localStorage.getItem(LEGACY_STATE_KEY));
+      legacyView = JSON.parse(localStorage.getItem(LEGACY_VIEW_KEY));
+    }
+  } catch (error) {
+    legacyState = null;
+  }
+  if (legacyState && Array.isArray(legacyState.organisms)) {
+    return createProject(t("firstWorldName"), legacyState, {
+      legacy: true,
+      view: isValidView(legacyView) ? legacyView : DEFAULT_VIEW,
+    });
+  }
+  return createProject(t("seedProjectName"), buildSeed());
+}
+
+async function init() {
+  I18N.applyDocument();
+  render();
+  let records = [];
+  try {
+    records = await ProjectStore.getAll();
+  } catch (error) {
+    console.error("Could not load projects", error);
+  }
+  projects = records.filter((record) => record && record.id).map(hydrateProject);
+  if (!projects.length) {
+    const first = createInitialProject();
+    projects.push(first);
+    await ProjectStore.put(serializeProject(first)).catch(reportSaveError);
+    try {
+      localStorage.setItem(LEGACY_MIGRATED_KEY, "1");
+    } catch (error) {
+      // Ignore: migration simply runs again only if the project store is empty.
+    }
+  }
+  let activeId = null;
+  try {
+    activeId = localStorage.getItem(ACTIVE_PROJECT_KEY);
+  } catch (error) {
+    activeId = null;
+  }
+  openProject(projects.some((project) => project.id === activeId) ? activeId : mostRecentProject().id);
+}
 
 viewport.addEventListener("pointerdown", startPan);
 viewport.addEventListener(
@@ -466,6 +738,13 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("resize", applyView);
+// Write pending changes before the tab is hidden or closed.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && saveTimer) flushSave();
+});
+window.addEventListener("pagehide", () => {
+  if (saveTimer) flushSave();
+});
 
 async function readImageInput(input) {
   const file = input.files?.[0];
@@ -515,13 +794,15 @@ function nodeHeight(organism) {
   return organism.image ? 230 : NODE_BASE_HEIGHT;
 }
 
-function normalizeState(nextState) {
+function normalizeState(nextState, { legacy = false } = {}) {
   const normalized = {
     organisms: Array.isArray(nextState.organisms) ? nextState.organisms : [],
     links: Array.isArray(nextState.links) ? nextState.links : [],
   };
   normalized.organisms = normalized.organisms.map((organism, index) => {
-    const percentLike = organism.x <= 100 && organism.y <= 100;
+    // Only very old saves stored positions as percentages. Current data uses canvas pixels,
+    // so a node placed near the top-left corner must not be rescaled.
+    const percentLike = legacy && organism.x <= 100 && organism.y <= 100;
     return {
       id: organism.id || createId(),
       name: organism.name || t("unnamed"),
@@ -543,5 +824,4 @@ function normalizeState(nextState) {
   return normalized;
 }
 
-I18N.applyDocument();
-render();
+init();

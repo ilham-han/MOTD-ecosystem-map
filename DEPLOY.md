@@ -1,15 +1,15 @@
 # Deploy MOTD Ecosystem Map
 
-The app is a static site: `index.html`, `styles.css`, `app.js`, `i18n.js` and `site.webmanifest`.
+The app is a static site: `index.html`, `styles.css`, `app.js`, `i18n.js`, `storage.js` and `site.webmanifest`.
 There is no build step and no server code, so any static host works. Upload the files as they are,
 with `index.html` at the root.
 
 Pick one of the three options below. GitHub Pages is the simplest because the code already lives on GitHub.
 
-> **Before you switch hosts or domains:** maps are saved in the visitor's browser (`localStorage`),
+> **Before you switch hosts or domains:** projects are saved in the visitor's browser (IndexedDB),
 > and browsers keep that storage separate for every domain. A map made on
 > `ilham-han.github.io` will not appear on `motd.co.id` or on a Netlify/Vercel address.
-> Use **Export JSON** on the old address and **Import** on the new one to move a map.
+> Use **Export JSON** on the old address and **Import JSON** on the new one to move each project.
 
 ## Option 1: GitHub Pages (recommended)
 

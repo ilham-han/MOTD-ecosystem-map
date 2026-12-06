@@ -38,12 +38,22 @@ const I18N = (() => {
       relationship: "Relationship",
       to: "To",
       connect: "Connect",
-      project: "Project",
-      loadAntWorld: "Load Ant World",
-      clear: "Clear",
+      projects: "Projects",
+      projectName: "Project name",
+      newProject: "New world",
+      newFromTemplate: "New from Ant World",
+      duplicateProject: "Duplicate",
+      deleteProject: "Delete project",
+      clearMap: "Clear map",
       exportJson: "Export JSON",
-      import: "Import",
-      mapTitle: "The World of Ant ecosystem draft",
+      importJson: "Import JSON",
+      untitledWorld: "Untitled world",
+      firstWorldName: "My first world",
+      seedProjectName: "The World of Ant",
+      copyName: "{name} (copy)",
+      confirmDelete: "Delete \"{name}\"? Its map is removed from this browser and cannot be undone. Export it as JSON first if you want a backup.",
+      saveError: "Your changes could not be saved in this browser. Storage may be full. Export your projects as JSON to keep a backup.",
+      organismCount: { one: "{count} organism", other: "{count} organisms" },
       mapIntro: "Start with organisms, then connect predator, prey, parasite, and symbiote relationships.",
       mapSummary: "Organisms: {organisms} · Relationships: {links}. Pan the board and zoom for complex worlds.",
       hideLeft: "Hide left",
@@ -121,12 +131,22 @@ const I18N = (() => {
       relationship: "Hubungan",
       to: "Ke",
       connect: "Hubungkan",
-      project: "Proyek",
-      loadAntWorld: "Muat Dunia Semut",
-      clear: "Kosongkan",
+      projects: "Proyek",
+      projectName: "Nama proyek",
+      newProject: "Dunia baru",
+      newFromTemplate: "Baru dari Dunia Semut",
+      duplicateProject: "Duplikat",
+      deleteProject: "Hapus proyek",
+      clearMap: "Kosongkan peta",
       exportJson: "Ekspor JSON",
-      import: "Impor",
-      mapTitle: "Draf ekosistem The World of Ant",
+      importJson: "Impor JSON",
+      untitledWorld: "Dunia tanpa judul",
+      firstWorldName: "Dunia pertamaku",
+      seedProjectName: "The World of Ant",
+      copyName: "{name} (salinan)",
+      confirmDelete: "Hapus \"{name}\"? Petanya akan dihapus dari browser ini dan tidak bisa dibatalkan. Ekspor dulu sebagai JSON jika ingin menyimpan cadangan.",
+      saveError: "Perubahan tidak bisa disimpan di browser ini. Penyimpanan mungkin penuh. Ekspor proyek sebagai JSON agar punya cadangan.",
+      organismCount: { one: "{count} organisme", other: "{count} organisme" },
       mapIntro: "Mulai dengan organisme, lalu hubungkan relasi predator, mangsa, parasit, dan simbion.",
       mapSummary: "Organisme: {organisms} · Hubungan: {links}. Geser papan dan perbesar untuk dunia yang kompleks.",
       hideLeft: "Sembunyikan kiri",
@@ -262,6 +282,28 @@ const I18N = (() => {
     }
   }
 
+  // Picks the plural form for the active language, e.g. "1 organism" / "6 organisms".
+  function plural(key, count) {
+    let category = "other";
+    try {
+      category = new Intl.PluralRules(current).select(count);
+    } catch (error) {
+      category = count === 1 ? "one" : "other";
+    }
+    const formatted = formatNumber(count);
+    const specific = `${key}.${category}`;
+    const value = t(specific, { count: formatted });
+    return value === specific ? t(`${key}.other`, { count: formatted }) : value;
+  }
+
+  function formatDate(timestamp) {
+    try {
+      return new Intl.DateTimeFormat(current, { dateStyle: "medium", timeStyle: "short" }).format(new Date(timestamp));
+    } catch (error) {
+      return new Date(timestamp).toLocaleString();
+    }
+  }
+
   function getLanguage() {
     return current;
   }
@@ -306,6 +348,8 @@ const I18N = (() => {
     t,
     relationLabel,
     formatNumber,
+    plural,
+    formatDate,
     getLanguage,
     getDirection,
     applyDocument,

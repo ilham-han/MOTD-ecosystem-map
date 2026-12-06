@@ -18,12 +18,13 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 
 ## What you can do
 
+- Keep several worldbuilding projects (worlds) side by side, and switch, rename, duplicate or delete them.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with.
 - Drag nodes around the map to arrange your ecosystem.
 - Edit selected organisms in the right inspector.
-- Load the starter World of Ant ecosystem.
-- Export your ecosystem as JSON and import it again later.
+- Start a new project from the World of Ant example.
+- Export a project as JSON and import it again later. An import always becomes a new project.
 
 ## Languages
 
@@ -49,9 +50,25 @@ All text lives in `i18n.js`. English (`en`) is the reference.
 2. Add the language to `LANGUAGES` at the top of the file with its native name and `dir` (`"rtl"` for right-to-left scripts).
 3. Have a native speaker review it before publishing. A key missing in a language falls back to English, so a partial translation never breaks the page.
 
+## Projects and saving
+
+The **Projects** panel at the top of the left sidebar lists your worlds, most recently edited first.
+
+- **New world** starts an empty map and puts the cursor in **Project name**.
+- **New from Ant World** starts a project from the example ecosystem.
+- **Duplicate** copies the current world, so you can try a variation without touching the original.
+- **Delete project** asks for confirmation. Deleting cannot be undone, so export first if you want a backup.
+- **Clear map** empties the current world. Undo (`Ctrl+Z` / `Cmd+Z`) brings it back while the project stays open; undo history resets when you switch projects.
+
+Projects are saved automatically in this browser with IndexedDB, which has room for creature images.
+If IndexedDB is not available, the app falls back to `localStorage` (about 5 MB in total).
+Saved projects belong to one browser on one site address: they do not sync between devices,
+browsers or domains. Use **Export JSON** to back up or move a world.
+
+Maps saved by the earlier single-map version are moved into a project named "My first world" on first load.
+
 ## Good next features
 
-- Save multiple worlds.
 - Add biome layers such as nest, canopy, cave, ocean, or alien ruins.
 - Add creature cards with anatomy, behavior, weaknesses, and horror hooks.
 - Export the map as an image for YouTube videos.

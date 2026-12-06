@@ -29,6 +29,31 @@
           </div>
         </div>
 
+        <section class="panel projects-panel">
+          <h2 id="projects-heading" data-i18n="projects">Projects</h2>
+          <ul id="project-list" class="project-list" aria-labelledby="projects-heading"></ul>
+          <label>
+            <span data-i18n="projectName">Project name</span>
+            <input id="project-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
+          </label>
+          <div class="button-row">
+            <button id="new-project" class="primary" type="button" data-i18n="newProject">New world</button>
+            <button id="seed-world" type="button" data-i18n="newFromTemplate">New from Ant World</button>
+          </div>
+          <div class="button-row">
+            <button id="duplicate-project" type="button" data-i18n="duplicateProject">Duplicate</button>
+            <button id="delete-project" class="danger" type="button" data-i18n="deleteProject">Delete project</button>
+          </div>
+          <div class="button-row">
+            <button id="export-world" type="button" data-i18n="exportJson">Export JSON</button>
+            <label class="file-button">
+              <span data-i18n="importJson">Import JSON</span>
+              <input id="import-world" type="file" accept="application/json,.json" />
+            </label>
+          </div>
+          <button id="clear-world" class="full-width" type="button" data-i18n="clearMap">Clear map</button>
+        </section>
+
         <section class="panel">
           <h2 data-i18n="addOrganism">Add Organism</h2>
           <form id="organism-form">
@@ -85,26 +110,12 @@
           </form>
         </section>
 
-        <section class="panel compact">
-          <h2 data-i18n="project">Project</h2>
-          <div class="button-row">
-            <button id="seed-world" type="button" data-i18n="loadAntWorld">Load Ant World</button>
-            <button id="clear-world" type="button" data-i18n="clear">Clear</button>
-          </div>
-          <div class="button-row">
-            <button id="export-world" type="button" data-i18n="exportJson">Export JSON</button>
-            <label class="file-button">
-              <span data-i18n="import">Import</span>
-              <input id="import-world" type="file" accept="application/json" />
-            </label>
-          </div>
-        </section>
       </aside>
 
       <main class="workspace">
         <header class="topbar">
           <div>
-            <h2 data-i18n="mapTitle">The World of Ant ecosystem draft</h2>
+            <h2 id="project-title" dir="auto"></h2>
             <p id="map-summary">Start with organisms, then connect predator, prey, parasite, and symbiote relationships.</p>
           </div>
           <div class="topbar-controls">
@@ -190,6 +201,7 @@
     </div>
 
     <script src="./i18n.js"></script>
+    <script src="./storage.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>
