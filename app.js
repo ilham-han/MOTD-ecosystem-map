@@ -896,10 +896,8 @@ function download(fileName, data) {
 
 const syncButton = document.querySelector("#sync-button");
 const syncDialog = document.querySelector("#sync-dialog");
-const syncEmailForm = document.querySelector("#sync-email-form");
-const syncCodeForm = document.querySelector("#sync-code-form");
+const syncLoginForm = document.querySelector("#sync-login-form");
 const syncMessage = document.querySelector("#sync-message");
-let pendingEmail = "";
 
 const syncHooks = {
   getPending: () => [...records.values()].filter((record) => record.dirty && !record.pristine),
@@ -995,10 +993,8 @@ function renderSync(sync) {
 
   document.querySelector("#sync-not-configured").hidden = sync.configured;
   const signedIn = sync.configured && sync.signedIn;
-  syncEmailForm.hidden = !sync.configured || signedIn || Boolean(pendingEmail);
-  syncCodeForm.hidden = !sync.configured || signedIn || !pendingEmail;
+  syncLoginForm.hidden = !sync.configured || signedIn;
   document.querySelector("#sync-account").hidden = !signedIn;
-  document.querySelector("#sync-code-sent").textContent = t("codeSent", { email: pendingEmail });
   document.querySelector("#sync-signed-in").textContent = t("signedInAs", { email: sync.email });
   document.querySelector("#sync-last").textContent = sync.lastSyncedAt
     ? t("lastSynced", { time: I18N.formatDate(sync.lastSyncedAt) })
@@ -1019,43 +1015,19 @@ document.querySelector("#sync-close").addEventListener("click", () => {
   else syncDialog.removeAttribute("open");
 });
 
-syncEmailForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const email = document.querySelector("#sync-email").value.trim();
-  syncMessage.textContent = "";
-  setBusy(syncEmailForm, true);
-  try {
-    await CloudSync.sendLoginEmail(email);
-    pendingEmail = email;
-    renderSync(CloudSync.getState());
-    document.querySelector("#sync-code").focus();
-  } catch (error) {
-    syncMessage.textContent = t("authError", { message: error.message || String(error) });
-  } finally {
-    setBusy(syncEmailForm, false);
-  }
-});
-
-syncCodeForm.addEventListener("submit", async (event) => {
+syncLoginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   syncMessage.textContent = "";
-  setBusy(syncCodeForm, true);
+  setBusy(syncLoginForm, true);
   try {
-    await CloudSync.verifyCode(pendingEmail, document.querySelector("#sync-code").value);
-    pendingEmail = "";
-    syncCodeForm.reset();
+    await CloudSync.signIn(document.querySelector("#sync-email").value.trim(), document.querySelector("#sync-password").value);
+    syncLoginForm.reset();
     renderSync(CloudSync.getState());
   } catch (error) {
     syncMessage.textContent = t("authError", { message: error.message || String(error) });
   } finally {
-    setBusy(syncCodeForm, false);
+    setBusy(syncLoginForm, false);
   }
-});
-
-document.querySelector("#sync-change-email").addEventListener("click", () => {
-  pendingEmail = "";
-  syncMessage.textContent = "";
-  renderSync(CloudSync.getState());
 });
 
 document.querySelector("#sync-now").addEventListener("click", () => CloudSync.syncNow());

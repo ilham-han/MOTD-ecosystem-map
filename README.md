@@ -80,12 +80,12 @@ Data from earlier versions is moved over on first load: each old project becomes
 ## Cloud sync (optional)
 
 The sync button in the top bar keeps projects the same on all your devices once the site owner has
-set up a free Supabase project. It is off by default. Setup, security notes and free-plan limits:
+set up a free Supabase project (no paid plan needed). It is off by default. Setup, security notes and free-plan limits:
 [`SYNC_SETUP.md`](SYNC_SETUP.md).
 
 - Changes are saved in the browser first and uploaded a few seconds later, so the app works offline.
 - When the same map was changed on two devices, the most recent save wins for that map.
-- Only accounts created by the site owner can sign in (email code, no password).
+- Sign in with the email and password of the one account you create in Supabase; the app has no sign-up.
 
 ## Good next features
 

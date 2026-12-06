@@ -8,7 +8,7 @@
  *      and let the app keep whichever copy has the newer `updatedAt` (last write wins).
  *   2. push: upsert every local record marked dirty. A database trigger ignores an upload
  *      that is older than the row already stored, so a slow device cannot overwrite newer work.
- * Sign-in is by email (6-digit code or magic link), without passwords.
+ * Sign-in is by email and password of an account the owner created in the Supabase dashboard.
  */
 const CloudSync = (() => {
   const config = window.MOTD_SYNC_CONFIG || {};
@@ -98,8 +98,7 @@ const CloudSync = (() => {
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: true,
-          flowType: "pkce",
+          detectSessionInUrl: false,
           storageKey: "motd-sync-auth",
         },
       });
@@ -142,23 +141,10 @@ const CloudSync = (() => {
     safeSet(LAST_USER_KEY, user.id);
   }
 
-  function redirectUrl() {
-    return /^https?:$/.test(window.location.protocol) ? window.location.origin + window.location.pathname : undefined;
-  }
-
-  async function sendLoginEmail(email) {
+  // The app has no sign-up: only accounts the owner created in Supabase can sign in.
+  async function signIn(email, password) {
     if (!client) throw new Error("Sync is not set up");
-    const { error } = await client.auth.signInWithOtp({
-      email,
-      // Only accounts the owner created in Supabase can sign in; nobody can register here.
-      options: { shouldCreateUser: false, emailRedirectTo: redirectUrl() },
-    });
-    if (error) throw error;
-  }
-
-  async function verifyCode(email, code) {
-    if (!client) throw new Error("Sync is not set up");
-    const { data, error } = await client.auth.verifyOtp({ email, token: code.trim(), type: "email" });
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
     if (error) throw error;
     session = data.session;
   }
@@ -312,8 +298,7 @@ const CloudSync = (() => {
     isConfigured,
     getState,
     onChange,
-    sendLoginEmail,
-    verifyCode,
+    signIn,
     signOut,
     syncNow,
     schedule,

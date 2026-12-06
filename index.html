@@ -228,25 +228,18 @@
     <dialog id="sync-dialog" class="sync-dialog" aria-labelledby="sync-title">
       <h2 id="sync-title" data-i18n="syncTitle">Cloud sync</h2>
       <p id="sync-not-configured" class="hint" data-i18n="syncNotConfigured">Sync is not set up for this site.</p>
-      <form id="sync-email-form" hidden>
-        <p class="hint" data-i18n="syncIntro">Sign in to keep your projects the same on every device.</p>
-        <p class="hint" data-i18n="syncOwnerOnly">Only accounts added by the site owner can sign in.</p>
+      <form id="sync-login-form" hidden>
+        <p class="hint" data-i18n="syncIntro">Sign in to keep your projects in sync across your devices.</p>
+        <p class="hint" data-i18n="syncOwnerOnly">Use the account you created in Supabase. Nobody can sign up here.</p>
         <label>
           <span data-i18n="email">Email</span>
-          <input id="sync-email" type="email" autocomplete="email" required />
+          <input id="sync-email" type="email" autocomplete="username" required />
         </label>
-        <button class="primary" type="submit" data-i18n="sendLoginEmail">Send sign-in email</button>
-      </form>
-      <form id="sync-code-form" hidden>
-        <p id="sync-code-sent" class="hint"></p>
         <label>
-          <span data-i18n="loginCode">Sign-in code</span>
-          <input id="sync-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required />
+          <span data-i18n="password">Password</span>
+          <input id="sync-password" type="password" autocomplete="current-password" required />
         </label>
-        <div class="button-row">
-          <button class="primary" type="submit" data-i18n="signIn">Sign in</button>
-          <button id="sync-change-email" type="button" data-i18n="useAnotherEmail">Use another email</button>
-        </div>
+        <button class="primary" type="submit" data-i18n="signIn">Sign in</button>
       </form>
       <div id="sync-account" hidden>
         <p id="sync-signed-in"></p>
