@@ -63,12 +63,13 @@ textarea {
   overflow-y: auto;
 }
 
+/* Logical properties so the borders follow the panels in right-to-left languages. */
 .sidebar {
-  border-right: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
 }
 
 .inspector {
-  border-left: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
 }
 
 .brand {
@@ -253,6 +254,34 @@ button:hover,
   color: rgba(247, 240, 221, 0.72);
 }
 
+.topbar-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.language-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(247, 240, 221, 0.78);
+}
+
+.language-picker select {
+  width: auto;
+  min-width: 170px;
+  padding: 7px 10px;
+  color: #f7f0dd;
+  border-color: rgba(247, 240, 221, 0.24);
+  background: rgba(10, 16, 11, 0.55);
+}
+
+.language-picker select option {
+  color: var(--ink);
+  background: #fffdf7;
+}
+
 .mode-switch {
   display: flex;
   flex-wrap: wrap;
@@ -389,7 +418,7 @@ button:hover,
 
 .legend {
   position: absolute;
-  left: 22px;
+  inset-inline-start: 22px;
   bottom: 22px;
   display: flex;
   flex-wrap: wrap;
@@ -406,7 +435,7 @@ button:hover,
 
 .zoom-controls {
   position: absolute;
-  right: 22px;
+  inset-inline-end: 22px;
   bottom: 22px;
   display: flex;
   align-items: center;
@@ -524,7 +553,7 @@ button:hover,
 
   .inspector {
     grid-column: 1 / -1;
-    border-left: 0;
+    border-inline-start: 0;
     border-top: 1px solid var(--line);
   }
 }
@@ -571,17 +600,31 @@ button:hover,
     flex-direction: column;
   }
 
+  .topbar-controls {
+    align-items: stretch;
+  }
+
+  .language-picker {
+    justify-content: space-between;
+  }
+
+  .language-picker select {
+    flex: 1;
+    min-width: 0;
+  }
+
   .mode-switch {
     width: 100%;
     justify-content: stretch;
   }
 
   .mode-switch button {
-    flex: 1;
+    /* auto basis lets long translated labels wrap onto a new row instead of overflowing */
+    flex: 1 1 auto;
   }
 
   .zoom-controls {
-    right: 12px;
+    inset-inline-end: 12px;
     bottom: 74px;
   }
 

@@ -3,84 +3,28 @@ const CANVAS_HEIGHT = 2200;
 const NODE_WIDTH = 184;
 const NODE_BASE_HEIGHT = 116;
 
-const roles = {
-  producer: "Producer",
-  herbivore: "Herbivore",
-  predator: "Predator",
-  parasite: "Parasite",
-  decomposer: "Decomposer",
-  apex: "Apex threat",
-};
+const ROLE_KEYS = ["producer", "herbivore", "predator", "parasite", "decomposer", "apex"];
+const { t } = I18N;
 
-const seedData = {
-  organisms: [
-    {
-      id: createId(),
-      name: "Fungal Tower",
-      role: "producer",
-      notes: "Chemosynthetic fungal pillars that feed on mineral vents and lightless moisture.",
-      x: 420,
-      y: 420,
-      image: "",
-    },
-    {
-      id: createId(),
-      name: "Amber Aphid Herd",
-      role: "herbivore",
-      notes: "Soft-bodied grazers farmed by ant descendants for sweet resin secretions.",
-      x: 980,
-      y: 780,
-      image: "",
-    },
-    {
-      id: createId(),
-      name: "Glass-Mandible Ant",
-      role: "predator",
-      notes: "Fast tunnel hunter with transparent cutting jaws and vibration tracking.",
-      x: 1540,
-      y: 470,
-      image: "",
-    },
-    {
-      id: createId(),
-      name: "Spore Wasp",
-      role: "parasite",
-      notes: "Injects larvae into aphid herds, then spreads mind-altering spores.",
-      x: 1980,
-      y: 940,
-      image: "",
-    },
-    {
-      id: createId(),
-      name: "Bone Mold",
-      role: "decomposer",
-      notes: "Breaks down dead shells and returns calcium to the fungal towers.",
-      x: 1220,
-      y: 1390,
-      image: "",
-    },
-    {
-      id: createId(),
-      name: "The Hollow Queen",
-      role: "apex",
-      notes: "A colony-sized horror organism that imitates ant pheromones to control wars.",
-      x: 2180,
-      y: 350,
-      image: "",
-    },
-  ],
-  links: [],
-};
-
-seedData.links = [
-  { id: createId(), source: seedData.organisms[1].id, target: seedData.organisms[0].id, type: "eats" },
-  { id: createId(), source: seedData.organisms[2].id, target: seedData.organisms[1].id, type: "eats" },
-  { id: createId(), source: seedData.organisms[3].id, target: seedData.organisms[1].id, type: "infects" },
-  { id: createId(), source: seedData.organisms[4].id, target: seedData.organisms[2].id, type: "eats" },
-  { id: createId(), source: seedData.organisms[5].id, target: seedData.organisms[2].id, type: "hosts" },
+// Starter world. Names and notes are taken from the active language when the world is loaded.
+const SEED_ORGANISMS = [
+  { key: "fungalTower", role: "producer", x: 420, y: 420 },
+  { key: "amberAphid", role: "herbivore", x: 980, y: 780 },
+  { key: "glassAnt", role: "predator", x: 1540, y: 470 },
+  { key: "sporeWasp", role: "parasite", x: 1980, y: 940 },
+  { key: "boneMold", role: "decomposer", x: 1220, y: 1390 },
+  { key: "hollowQueen", role: "apex", x: 2180, y: 350 },
 ];
 
-let state = normalizeState(JSON.parse(localStorage.getItem("motd-ecosystem-map")) || cloneSeed());
+const SEED_LINKS = [
+  { source: "amberAphid", target: "fungalTower", type: "eats" },
+  { source: "glassAnt", target: "amberAphid", type: "eats" },
+  { source: "sporeWasp", target: "amberAphid", type: "infects" },
+  { source: "boneMold", target: "glassAnt", type: "eats" },
+  { source: "hollowQueen", target: "glassAnt", type: "hosts" },
+];
+
+let state = normalizeState(JSON.parse(localStorage.getItem("motd-ecosystem-map")) || buildSeed());
 let selectedId = state.organisms[0]?.id || null;
 let labelsVisible = true;
 let view = JSON.parse(localStorage.getItem("motd-ecosystem-view")) || { scale: 0.72, x: 60, y: 60 };
@@ -124,8 +68,10 @@ function render() {
   renderDetail();
   renderChecks();
   applyView();
-  document.querySelector("#map-summary").textContent =
-    `${state.organisms.length} organisms and ${state.links.length} relationships. Pan the board and zoom for complex worlds.`;
+  renderToggleLabels();
+  document.querySelector("#map-summary").textContent = state.organisms.length
+    ? t("mapSummary", { organisms: I18N.formatNumber(state.organisms.length), links: I18N.formatNumber(state.links.length) })
+    : t("mapIntro");
   save();
 }
 
@@ -139,9 +85,9 @@ function renderNodes() {
     node.dataset.id = organism.id;
     node.innerHTML = `
       ${organism.image ? `<img class="node-image" src="${organism.image}" alt="">` : ""}
-      <strong>${escapeHtml(organism.name)}</strong>
-      <small>${roles[organism.role]}</small>
-      <p>${labelsVisible ? escapeHtml(organism.notes || "No niche notes yet.") : ""}</p>
+      <strong dir="auto">${escapeHtml(organism.name)}</strong>
+      <small>${escapeHtml(t(`roles.${organism.role}`))}</small>
+      <p dir="auto">${labelsVisible ? escapeHtml(organism.notes || t("noNotes")) : ""}</p>
     `;
     node.addEventListener("pointerdown", startNodeDrag);
     node.addEventListener("click", (event) => {
@@ -192,7 +138,7 @@ function renderLines() {
       label.setAttribute("font-size", "12");
       label.setAttribute("font-weight", "800");
       label.setAttribute("text-anchor", "middle");
-      label.textContent = link.type;
+      label.textContent = I18N.relationLabel(link.type);
       lines.appendChild(label);
     }
   });
@@ -228,26 +174,27 @@ function renderChecks() {
     acc[item.role] = (acc[item.role] || 0) + 1;
     return acc;
   }, {});
+  const linksOk = state.links.length >= Math.max(1, state.organisms.length - 2);
   const messages = [
     {
       good: Boolean(roleCounts.producer),
-      text: roleCounts.producer ? "Energy source exists." : "Add at least one producer or energy source.",
+      text: roleCounts.producer ? t("checkEnergyOk") : t("checkEnergyMissing"),
     },
     {
-      good: state.links.length >= Math.max(1, state.organisms.length - 2),
-      text: "Connect more organisms so the ecosystem has visible dependencies.",
+      good: linksOk,
+      text: linksOk ? t("checkLinksOk") : t("checkLinksMissing"),
     },
     {
       good: Boolean(roleCounts.decomposer),
-      text: roleCounts.decomposer ? "Decomposition loop exists." : "Add decomposers so dead matter returns to the system.",
+      text: roleCounts.decomposer ? t("checkDecompOk") : t("checkDecompMissing"),
     },
     {
       good: Boolean(roleCounts.predator || roleCounts.apex),
-      text: roleCounts.predator || roleCounts.apex ? "Predation pressure exists." : "Add predator pressure to drive adaptation.",
+      text: roleCounts.predator || roleCounts.apex ? t("checkPredOk") : t("checkPredMissing"),
     },
   ];
   checks.innerHTML = messages
-    .map((message) => `<li class="${message.good ? "good" : ""}">${message.text}</li>`)
+    .map((message) => `<li class="${message.good ? "good" : ""}">${escapeHtml(message.text)}</li>`)
     .join("");
 }
 
@@ -313,7 +260,7 @@ function startPan(event) {
 
 function applyView() {
   stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
-  document.querySelector("#zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
+  document.querySelector("#zoom-level").textContent = I18N.formatNumber(Math.round(view.scale * 100) / 100, { style: "percent" });
 }
 
 function zoomAt(nextScale, clientX = viewport.getBoundingClientRect().left + viewport.clientWidth / 2, clientY = viewport.getBoundingClientRect().top + viewport.clientHeight / 2) {
@@ -400,7 +347,7 @@ document.querySelector("#remove-image").addEventListener("click", () => {
 
 document.querySelector("#seed-world").addEventListener("click", () => {
   pushUndo();
-  state = cloneSeed();
+  state = buildSeed();
   selectedId = state.organisms[0].id;
   render();
 });
@@ -422,29 +369,45 @@ document.querySelector("#arrange-map").addEventListener("click", () => {
   render();
 });
 
-document.querySelector("#toggle-labels").addEventListener("click", (event) => {
+document.querySelector("#toggle-labels").addEventListener("click", () => {
   labelsVisible = !labelsVisible;
-  event.currentTarget.textContent = labelsVisible ? "Labels on" : "Labels off";
-  event.currentTarget.setAttribute("aria-pressed", String(labelsVisible));
   render();
 });
 
-document.querySelector("#toggle-sidebar").addEventListener("click", (event) => {
+document.querySelector("#toggle-sidebar").addEventListener("click", () => {
   shell.classList.toggle("sidebar-hidden");
-  event.currentTarget.textContent = shell.classList.contains("sidebar-hidden") ? "Show left" : "Hide left";
+  renderToggleLabels();
 });
 
-document.querySelector("#toggle-inspector").addEventListener("click", (event) => {
+document.querySelector("#toggle-inspector").addEventListener("click", () => {
   shell.classList.toggle("inspector-hidden");
-  event.currentTarget.textContent = shell.classList.contains("inspector-hidden") ? "Show right" : "Hide right";
+  renderToggleLabels();
 });
 
 document.querySelector("#focus-canvas").addEventListener("click", () => {
   const focused = shell.classList.contains("sidebar-hidden") && shell.classList.contains("inspector-hidden");
   shell.classList.toggle("sidebar-hidden", !focused);
   shell.classList.toggle("inspector-hidden", !focused);
-  document.querySelector("#toggle-sidebar").textContent = focused ? "Hide left" : "Show left";
-  document.querySelector("#toggle-inspector").textContent = focused ? "Hide right" : "Show right";
+  renderToggleLabels();
+});
+
+function renderToggleLabels() {
+  const labelsButton = document.querySelector("#toggle-labels");
+  labelsButton.textContent = labelsVisible ? t("labelsOn") : t("labelsOff");
+  labelsButton.setAttribute("aria-pressed", String(labelsVisible));
+  document.querySelector("#toggle-sidebar").textContent = shell.classList.contains("sidebar-hidden") ? t("showLeft") : t("hideLeft");
+  document.querySelector("#toggle-inspector").textContent = shell.classList.contains("inspector-hidden") ? t("showRight") : t("hideRight");
+}
+
+const languageSelect = document.querySelector("#language-select");
+languageSelect.innerHTML = I18N.LANGUAGES.map(
+  (language) => `<option value="${language.code}" lang="${language.code}">${escapeHtml(language.name)}</option>`,
+).join("");
+languageSelect.value = I18N.getLanguage();
+languageSelect.addEventListener("change", () => I18N.setLanguage(languageSelect.value));
+I18N.onChange(() => {
+  languageSelect.value = I18N.getLanguage();
+  render();
 });
 
 document.querySelector("#zoom-in").addEventListener("click", () => zoomAt(view.scale * 1.15));
@@ -466,9 +429,18 @@ document.querySelector("#export-world").addEventListener("click", () => {
 
 document.querySelector("#import-world").addEventListener("change", async (event) => {
   const file = event.target.files[0];
+  event.target.value = "";
   if (!file) return;
-  const imported = JSON.parse(await file.text());
-  if (!Array.isArray(imported.organisms) || !Array.isArray(imported.links)) return;
+  let imported;
+  try {
+    imported = JSON.parse(await file.text());
+  } catch (error) {
+    imported = null;
+  }
+  if (!imported || !Array.isArray(imported.organisms) || !Array.isArray(imported.links)) {
+    window.alert(t("importError"));
+    return;
+  }
   pushUndo();
   state = normalizeState(imported);
   selectedId = state.organisms[0]?.id || null;
@@ -521,8 +493,22 @@ function createId() {
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function cloneSeed() {
-  return JSON.parse(JSON.stringify(seedData));
+function buildSeed() {
+  const ids = {};
+  const organisms = SEED_ORGANISMS.map((item) => {
+    ids[item.key] = createId();
+    return {
+      id: ids[item.key],
+      name: t(`seed.${item.key}.name`),
+      role: item.role,
+      notes: t(`seed.${item.key}.notes`),
+      x: item.x,
+      y: item.y,
+      image: "",
+    };
+  });
+  const links = SEED_LINKS.map((link) => ({ id: createId(), source: ids[link.source], target: ids[link.target], type: link.type }));
+  return { organisms, links };
 }
 
 function nodeHeight(organism) {
@@ -538,8 +524,8 @@ function normalizeState(nextState) {
     const percentLike = organism.x <= 100 && organism.y <= 100;
     return {
       id: organism.id || createId(),
-      name: organism.name || "Unnamed organism",
-      role: roles[organism.role] ? organism.role : "producer",
+      name: organism.name || t("unnamed"),
+      role: ROLE_KEYS.includes(organism.role) ? organism.role : "producer",
       notes: organism.notes || "",
       image: organism.image || "",
       x: percentLike ? (organism.x / 100) * CANVAS_WIDTH : clamp(Number(organism.x) || 220 + index * 80, 0, CANVAS_WIDTH - NODE_WIDTH),
@@ -557,4 +543,5 @@ function normalizeState(nextState) {
   return normalized;
 }
 
+I18N.applyDocument();
 render();
