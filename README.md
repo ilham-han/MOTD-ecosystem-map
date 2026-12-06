@@ -21,12 +21,12 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 - Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
-- Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green), shown in the legend.
+- Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
 - Drag nodes around the map to arrange your ecosystem.
 - Edit selected organisms in the right inspector.
 - Add creature images. They are shrunk to at most 1024 px (WebP) before saving, so storage and sync stay small.
 - Start a new project from a **Template** (for now: *The World of Ant*). More templates can be added in `templates.js`.
-- Get deleted projects and maps back from the **Trash** for 30 days.
+- Get deleted projects, maps and organisms back from the **Trash** for 30 days.
 - Fold each sidebar section open or closed, and hide either sidebar to work on the canvas alone.
 - Export a project (all its maps) as JSON and import it again later, or import a single map into the current project.
 - Optional cloud sync between your devices, see `SYNC_SETUP.md`.
@@ -62,16 +62,16 @@ One **project** is one worldbuilding world. A project holds one or more **ecosys
 **Projects panel** (top of the left sidebar), most recently edited first:
 
 - **New project** starts a project with one empty map and puts the cursor in **Project name**.
-- **Template** opens a list of ready-made worlds. Pick one, give the project a name (a number is added when the name is already used) and create it. The template itself never changes, so you can use it as often as you like.
+- **Template** opens a list of ready-made worlds. Pick one, then choose where it goes: **A new project** (give it a name; a number is added when the name is already used) or **The open project** (its maps are added as new map tabs). The template itself never changes, so you can use it as often as you like.
 - **Duplicate** copies the whole project with all its maps.
 - **Delete project** moves the project, with all its maps, to the trash.
-- **Trash** (with the number of items) lists deleted projects and maps. **Restore** brings one back (a map also brings back its project when that was deleted too); **Delete forever** and **Empty trash** remove them for good. Items are removed for good automatically after 30 days. With cloud sync on, the trash is the same on all your devices.
+- **Trash** (with the number of items) lists deleted projects, maps and organisms. **Restore** brings one back (a map also brings back its project when that was deleted too); **Delete forever** and **Empty trash** remove them for good. Items are removed for good automatically after 30 days. A restored organism comes back with its relationships; a relationship to an organism that is still in the trash returns when that one is restored. With cloud sync on, the trash is the same on all your devices.
 - **Export project** downloads all maps of the project as one JSON file (images included).
   **Import project** turns such a file into a new project. Files from earlier versions also work.
 
 **Map tabs** (above the canvas) switch between the maps of the open project; **+ New map** adds one.
 The **Ecosystem map** panel renames, duplicates or deletes (to the trash) the open map, imports a map file into the
-project, or clears the map. Undo (`Ctrl+Z` / `Cmd+Z`) works per map, while that map stays open.
+project, or clears the map (its organisms go to the trash). **Delete** on a selected organism also moves it to the trash. Undo (`Ctrl+Z` / `Cmd+Z`) works per map, while that map stays open.
 
 Everything is saved automatically in this browser with IndexedDB (falling back to `localStorage`,
 about 5 MB, where IndexedDB is unavailable). Without cloud sync, saved projects belong to one browser

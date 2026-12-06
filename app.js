@@ -16,6 +16,16 @@ const RELATION_COLORS = {
   protects: "#81c784",
 };
 const DEFAULT_RELATION_COLOR = "#f1b749";
+// Line pattern for each relationship type, so lines stay apart without colour (colour-blind
+// readers, labels switched off, black-and-white prints). Values are SVG stroke-dasharray.
+const RELATION_DASHES = {
+  eats: "",
+  infects: "12 7",
+  pollinates: "1 8",
+  hosts: "18 6 2 6",
+  "competes with": "18 6 2 6 2 6",
+  protects: "8 4 8 14",
+};
 
 // Data format of exported files. Files without a version may use percentage coordinates.
 const DATA_VERSION = 3;
@@ -38,7 +48,7 @@ const records = new Map();
 const pendingWrites = new Set();
 let activeProjectId = null;
 let activeMapId = null;
-let state = { organisms: [], links: [] };
+let state = { organisms: [], links: [], trash: [] };
 let selectedId = null;
 let labelsVisible = true;
 let view = { ...DEFAULT_VIEW };
@@ -124,7 +134,7 @@ function addImage(src) {
 function save() {
   const map = activeMap();
   if (!map) return;
-  map.data = { organisms: state.organisms, links: state.links, view: { ...view } };
+  map.data = { organisms: state.organisms, links: state.links, trash: state.trash || [], view: { ...view } };
   pendingWrites.add(map.id);
   if (contentChanged) {
     contentChanged = false;
@@ -259,6 +269,11 @@ function renderLines() {
     line.setAttribute("stroke-width", "3");
     line.setAttribute("stroke-opacity", "0.9");
     line.setAttribute("marker-end", `url(#arrow-${colors.indexOf(color)})`);
+    const dash = RELATION_DASHES[link.type];
+    if (dash) {
+      line.setAttribute("stroke-dasharray", dash);
+      line.setAttribute("stroke-linecap", "round");
+    }
     line.dataset.type = link.type;
     lines.appendChild(line);
 
@@ -281,8 +296,13 @@ function renderLines() {
 
 function renderRelationLegend() {
   const legend = document.querySelector("#legend-relations");
+  // Each sample is drawn like the line on the map: same colour and same dash pattern.
   legend.innerHTML = Object.entries(RELATION_COLORS)
-    .map(([type, color]) => `<span><b class="legend-line" style="background:${color}"></b>${escapeHtml(I18N.relationLabel(type))}</span>`)
+    .map(([type, color]) => {
+      const dash = RELATION_DASHES[type] ? ` stroke-dasharray="${RELATION_DASHES[type]}" stroke-linecap="round"` : "";
+      const sample = `<svg class="legend-line" viewBox="0 0 46 6" aria-hidden="true"><line x1="2" y1="3" x2="44" y2="3" stroke="${color}" stroke-width="3"${dash}></line></svg>`;
+      return `<span data-type="${escapeHtml(type)}">${sample}${escapeHtml(I18N.relationLabel(type))}</span>`;
+    })
     .join("");
 }
 
@@ -524,12 +544,44 @@ detailForm.addEventListener("submit", async (event) => {
 });
 
 document.querySelector("#delete-organism").addEventListener("click", () => {
+  if (!state.organisms.some((item) => item.id === selectedId)) return;
   pushUndo();
-  state.organisms = state.organisms.filter((item) => item.id !== selectedId);
-  state.links = state.links.filter((link) => link.source !== selectedId && link.target !== selectedId);
+  trashOrganisms([selectedId]);
   selectedId = state.organisms[0]?.id || null;
   render();
 });
+
+// Deleted organisms go to the trash of their map (map data "trash"), each with the relationships
+// it had, so a restore puts the lines back too. They sync and undo together with the map.
+function trashOrganisms(ids) {
+  const now = Date.now();
+  ids.forEach((id) => {
+    const organism = state.organisms.find((item) => item.id === id);
+    if (!organism) return;
+    const links = state.links.filter((link) => link.source === id || link.target === id);
+    state.trash.push({ organism, links, trashedAt: now });
+    state.links = state.links.filter((link) => !links.includes(link));
+    state.organisms = state.organisms.filter((item) => item.id !== id);
+  });
+}
+
+// Puts a trashed organism back into map data. A relationship whose other organism is still in the
+// trash moves to that organism's entry, so it returns when that one is restored.
+function putBackOrganism(data, entry) {
+  data.trash = data.trash.filter((item) => item !== entry);
+  const organism = { ...entry.organism };
+  data.organisms.push(organism);
+  entry.links.forEach((link) => {
+    const otherId = link.source === organism.id ? link.target : link.source;
+    if (data.organisms.some((item) => item.id === otherId)) {
+      if (!data.links.some((item) => item.id === link.id)) data.links.push(link);
+      return;
+    }
+    const holder = data.trash.find((item) => item.organism.id === otherId);
+    if (holder && !holder.links.some((item) => item.id === link.id)) holder.links.push(link);
+  });
+  return organism;
+}
 
 document.querySelector("#remove-image").addEventListener("click", () => {
   const organism = state.organisms.find((item) => item.id === selectedId);
@@ -541,8 +593,9 @@ document.querySelector("#remove-image").addEventListener("click", () => {
 });
 
 document.querySelector("#clear-world").addEventListener("click", () => {
+  if (!state.organisms.length) return;
   pushUndo();
-  state = { organisms: [], links: [] };
+  trashOrganisms(state.organisms.map((organism) => organism.id));
   selectedId = null;
   render();
 });
@@ -652,7 +705,7 @@ function fitToContent() {
   save();
 }
 
-function anyOrganismOnScreen() {
+function anyOrganismOnScreen(organisms = state.organisms) {
   const width = viewport.clientWidth;
   const height = viewport.clientHeight;
   if (!width || !height) return true;
@@ -660,7 +713,7 @@ function anyOrganismOnScreen() {
   const top = -view.y / view.scale;
   const right = (width - view.x) / view.scale;
   const bottom = (height - view.y) / view.scale;
-  return state.organisms.some((item) => item.x + NODE_WIDTH > left && item.x < right && item.y + nodeHeight(item) > top && item.y < bottom);
+  return organisms.some((item) => item.x + NODE_WIDTH > left && item.x < right && item.y + nodeHeight(item) > top && item.y < bottom);
 }
 
 // ---------- Projects ----------
@@ -698,6 +751,7 @@ document.querySelector("#new-project").addEventListener("click", () => {
 const templateDialog = document.querySelector("#template-dialog");
 const templateList = document.querySelector("#template-list");
 const templateNameInput = document.querySelector("#template-project-name");
+const templateForm = document.querySelector("#template-form");
 
 document.querySelector("#open-templates").addEventListener("click", () => {
   const templates = Templates.list(I18N.getLanguage());
@@ -714,8 +768,23 @@ document.querySelector("#open-templates").addEventListener("click", () => {
       </label>`;
     })
     .join("");
+  const project = activeProject();
+  document.querySelector("#template-as-map").textContent = t("templateAsMap", { project: displayName(project?.name, "untitledProject") });
+  templateForm.querySelector('input[name="template-target"][value="project"]').checked = true;
+  renderTemplateTarget();
   suggestTemplateName();
   openDialog(templateDialog);
+});
+
+// "The open project" adds the template's maps there; the project name is then not needed.
+function renderTemplateTarget() {
+  const intoProject = templateForm.querySelector('input[name="template-target"]:checked')?.value === "map";
+  document.querySelector("#template-name-field").hidden = intoProject;
+  templateNameInput.required = !intoProject;
+}
+
+templateForm.addEventListener("change", (event) => {
+  if (event.target.name === "template-target") renderTemplateTarget();
 });
 
 templateList.addEventListener("change", suggestTemplateName);
@@ -728,7 +797,12 @@ function suggestTemplateName() {
 }
 
 function uniqueProjectName(base) {
-  const names = new Set(liveProjects().map((project) => project.name.trim().toLowerCase()));
+  return uniqueName(base, liveProjects());
+}
+
+// base, or base with the first free number ("Nest 2") when an item already has that name.
+function uniqueName(base, items) {
+  const names = new Set(items.map((item) => (item.name || "").trim().toLowerCase()));
   if (!names.has(base.trim().toLowerCase())) return base;
   let number = 2;
   while (names.has(`${base} ${number}`.toLowerCase())) number += 1;
@@ -740,8 +814,15 @@ document.querySelector("#template-form").addEventListener("submit", (event) => {
   const selected = templateList.querySelector("input:checked");
   if (!selected) return;
   const template = Templates.build(selected.value, I18N.getLanguage(), createId);
+  const project = activeProject();
+  const intoProject = templateForm.querySelector('input[name="template-target"]:checked')?.value === "map" && project;
   closeDialog(templateDialog);
-  createProject(templateNameInput.value.trim() || template.name, template.maps);
+  if (!intoProject) {
+    createProject(templateNameInput.value.trim() || template.name, template.maps);
+    return;
+  }
+  const added = template.maps.map((map) => addMap(uniqueName(map.name, mapsOf(project.id)), map.data, false));
+  if (added[0]) openMap(added[0].id);
 });
 
 document.querySelector("#template-cancel").addEventListener("click", () => closeDialog(templateDialog));
@@ -846,15 +927,69 @@ function deleteForever(record) {
   deleteRecord(record);
 }
 
+// Trashed organisms of every map that is not itself in the trash (those come back with their map).
+function trashedOrganisms() {
+  const list = [];
+  liveProjects().forEach((project) =>
+    mapsOf(project.id).forEach((map) => {
+      const trash = map.id === activeMapId ? state.trash : map.data?.trash;
+      (Array.isArray(trash) ? trash : []).forEach((entry) => list.push({ project, map, entry }));
+    }),
+  );
+  return list;
+}
+
+// Everything the trash dialog lists, newest first.
+function trashEntries() {
+  const recordEntries = trashedItems().map((record) => ({ kind: record.kind, trashedAt: record.trashedAt, record }));
+  const organismEntries = trashedOrganisms().map((item) => ({ kind: "organism", trashedAt: item.entry.trashedAt, ...item }));
+  return [...recordEntries, ...organismEntries].sort((a, b) => b.trashedAt - a.trashedAt);
+}
+
+// Removes trashed organisms for good from one map: those for which drop(entry) is true.
+// The open map's undo history is cleared, so an undo cannot bring them back.
+function dropTrashedOrganisms(map, drop) {
+  if (map.id === activeMapId) {
+    const before = state.trash.length;
+    state.trash = state.trash.filter((entry) => !drop(entry));
+    if (state.trash.length === before) return;
+    undoStack = [];
+    contentChanged = true;
+    save();
+    return;
+  }
+  const data = normalizeMapData(map.data);
+  const kept = data.trash.filter((entry) => !drop(entry));
+  if (kept.length === data.trash.length) return;
+  map.data = { ...data, trash: kept };
+  markChanged(map);
+}
+
+function restoreOrganism(mapId, organismId) {
+  const map = records.get(mapId);
+  if (!map || map.deleted || map.trashedAt) return;
+  if (map.id !== activeMapId) openMap(map.id);
+  const entry = state.trash.find((item) => item.organism.id === organismId);
+  if (!entry) return;
+  pushUndo();
+  const organism = putBackOrganism(state, entry);
+  selectedId = organism.id;
+  render();
+  if (!anyOrganismOnScreen([organism])) fitToContent();
+}
+
 function purgeOldTrash() {
   const cutoff = Date.now() - TRASH_KEEP_MS;
   trashedItems()
     .filter((record) => record.trashedAt < cutoff)
     .forEach(deleteForever);
+  records.forEach((record) => {
+    if (record.kind === "map" && !record.deleted) dropTrashedOrganisms(record, (entry) => entry.trashedAt < cutoff);
+  });
 }
 
 function renderTrashButton() {
-  const count = trashedItems().length;
+  const count = trashEntries().length;
   document.querySelector("#trash-label").textContent = count ? t("trashCount", { count: I18N.formatNumber(count) }) : t("trash");
 }
 
@@ -862,23 +997,39 @@ const trashDialog = document.querySelector("#trash-dialog");
 const trashList = document.querySelector("#trash-list");
 
 function renderTrash() {
-  const items = trashedItems();
+  const items = trashEntries();
   trashList.innerHTML = items
-    .map((record) => {
-      const date = I18N.formatDate(record.trashedAt);
-      const meta =
-        record.kind === "project"
-          ? t("trashedProject", { maps: I18N.plural("mapCount", mapsOf(record.id).length), date })
-          : t("trashedMap", { project: displayName(records.get(record.projectId)?.name, "untitledProject"), date });
-      const fallback = record.kind === "project" ? "untitledProject" : "mainMapName";
+    .map((item) => {
+      const date = I18N.formatDate(item.trashedAt);
+      let name;
+      let meta;
+      let ids;
+      if (item.kind === "organism") {
+        name = displayName(item.entry.organism.name, "unnamed");
+        meta = t("trashedOrganism", {
+          role: t(`roles.${item.entry.organism.role}`),
+          map: displayName(item.map.name, "mainMapName"),
+          project: displayName(item.project.name, "untitledProject"),
+          date,
+        });
+        ids = `data-kind="organism" data-map="${escapeHtml(item.map.id)}" data-id="${escapeHtml(item.entry.organism.id)}"`;
+      } else {
+        const { record } = item;
+        name = displayName(record.name, record.kind === "project" ? "untitledProject" : "mainMapName");
+        meta =
+          record.kind === "project"
+            ? t("trashedProject", { maps: I18N.plural("mapCount", mapsOf(record.id).length), date })
+            : t("trashedMap", { project: displayName(records.get(record.projectId)?.name, "untitledProject"), date });
+        ids = `data-kind="${record.kind}" data-id="${escapeHtml(record.id)}"`;
+      }
       return `<li class="trash-item">
         <span class="trash-text">
-          <span class="trash-name" dir="auto">${escapeHtml(displayName(record.name, fallback))}</span>
+          <span class="trash-name" dir="auto">${escapeHtml(name)}</span>
           <span class="trash-meta">${escapeHtml(meta)}</span>
         </span>
         <span class="trash-actions">
-          <button type="button" data-action="restore" data-id="${escapeHtml(record.id)}">${escapeHtml(t("restore"))}</button>
-          <button type="button" class="danger" data-action="forever" data-id="${escapeHtml(record.id)}">${escapeHtml(t("deleteForever"))}</button>
+          <button type="button" data-action="restore" ${ids}>${escapeHtml(t("restore"))}</button>
+          <button type="button" class="danger" data-action="forever" ${ids}>${escapeHtml(t("deleteForever"))}</button>
         </span>
       </li>`;
     })
@@ -894,21 +1045,39 @@ document.querySelector("#open-trash").addEventListener("click", () => {
 
 trashList.addEventListener("click", (event) => {
   const button = event.target.closest("[data-action]");
-  const record = button && records.get(button.dataset.id);
-  if (!record) return;
-  if (button.dataset.action === "restore") {
-    restoreFromTrash(record);
+  if (!button) return;
+  const restore = button.dataset.action === "restore";
+  if (button.dataset.kind === "organism") {
+    const map = records.get(button.dataset.map);
+    const id = button.dataset.id;
+    if (!map) return;
+    if (restore) {
+      restoreOrganism(map.id, id);
+    } else {
+      const entry = trashedOrganisms().find((item) => item.map === map && item.entry.organism.id === id);
+      if (!entry || !window.confirm(t("confirmDeleteForever", { name: entry.entry.organism.name }))) return;
+      dropTrashedOrganisms(map, (item) => item.organism.id === id);
+    }
   } else {
-    if (!window.confirm(t("confirmDeleteForever", { name: record.name }))) return;
-    deleteForever(record);
+    const record = records.get(button.dataset.id);
+    if (!record) return;
+    if (restore) {
+      restoreFromTrash(record);
+    } else {
+      if (!window.confirm(t("confirmDeleteForever", { name: record.name }))) return;
+      deleteForever(record);
+    }
   }
   renderTrash();
   render();
 });
 
 document.querySelector("#empty-trash").addEventListener("click", () => {
-  if (!trashedItems().length || !window.confirm(t("confirmEmptyTrash"))) return;
+  if (!trashEntries().length || !window.confirm(t("confirmEmptyTrash"))) return;
   trashedItems().forEach(deleteForever);
+  records.forEach((record) => {
+    if (record.kind === "map" && !record.deleted) dropTrashedOrganisms(record, () => true);
+  });
   renderTrash();
   render();
 });
@@ -1029,7 +1198,7 @@ function openMap(mapId) {
   lastMaps[map.projectId] = map.id;
   safeSet(LAST_MAPS_KEY, JSON.stringify(lastMaps));
   map.data = normalizeMapData(map.data);
-  state = { organisms: map.data.organisms, links: map.data.links };
+  state = { organisms: map.data.organisms, links: map.data.links, trash: map.data.trash };
   view = isValidView(map.data.view) ? { ...map.data.view } : { ...DEFAULT_VIEW };
   selectedId = state.organisms[0]?.id || null;
   // Undo history belongs to one map; never undo into another map or project.
@@ -1042,7 +1211,8 @@ function openMap(mapId) {
 
 function cloneMapData(data) {
   // Images are shared by id; copies of a map point at the same stored image.
-  return JSON.parse(JSON.stringify(normalizeMapData(data)));
+  // A copy starts with an empty trash: the originals stay in the original map's trash.
+  return { ...JSON.parse(JSON.stringify(normalizeMapData(data))), trash: [] };
 }
 
 function exportMap(map) {
@@ -1378,31 +1548,42 @@ function nodeHeight(organism) {
   return imageSrc(organism.imageId) ? 230 : NODE_BASE_HEIGHT;
 }
 
+function normalizeOrganism(organism, index = 0, legacy = false) {
+  // Only very old saves stored positions as percentages. Current data uses canvas pixels,
+  // so a node placed near the top-left corner must not be rescaled.
+  const percentLike = legacy && organism.x <= 100 && organism.y <= 100;
+  return {
+    id: organism.id || createId(),
+    name: organism.name || t("unnamed"),
+    role: ROLE_KEYS.includes(organism.role) ? organism.role : "producer",
+    notes: organism.notes || "",
+    imageId: typeof organism.imageId === "string" ? organism.imageId : "",
+    x: percentLike ? (organism.x / 100) * CANVAS_WIDTH : clamp(Number(organism.x) || 220 + index * 80, 0, CANVAS_WIDTH - NODE_WIDTH),
+    y: percentLike ? (organism.y / 100) * CANVAS_HEIGHT : clamp(Number(organism.y) || 220 + index * 80, 0, CANVAS_HEIGHT - NODE_BASE_HEIGHT),
+  };
+}
+
+function normalizeLink(link) {
+  return { id: link.id || createId(), source: link.source, target: link.target, type: link.type || "eats" };
+}
+
 function normalizeMapData(data, { legacy = false } = {}) {
   const source = data || {};
-  const organisms = (Array.isArray(source.organisms) ? source.organisms : []).map((organism, index) => {
-    // Only very old saves stored positions as percentages. Current data uses canvas pixels,
-    // so a node placed near the top-left corner must not be rescaled.
-    const percentLike = legacy && organism.x <= 100 && organism.y <= 100;
-    return {
-      id: organism.id || createId(),
-      name: organism.name || t("unnamed"),
-      role: ROLE_KEYS.includes(organism.role) ? organism.role : "producer",
-      notes: organism.notes || "",
-      imageId: typeof organism.imageId === "string" ? organism.imageId : "",
-      x: percentLike ? (organism.x / 100) * CANVAS_WIDTH : clamp(Number(organism.x) || 220 + index * 80, 0, CANVAS_WIDTH - NODE_WIDTH),
-      y: percentLike ? (organism.y / 100) * CANVAS_HEIGHT : clamp(Number(organism.y) || 220 + index * 80, 0, CANVAS_HEIGHT - NODE_BASE_HEIGHT),
-    };
-  });
+  const organisms = (Array.isArray(source.organisms) ? source.organisms : []).map((organism, index) => normalizeOrganism(organism, index, legacy));
   const links = (Array.isArray(source.links) ? source.links : [])
     .filter((link) => organisms.some((item) => item.id === link.source) && organisms.some((item) => item.id === link.target))
-    .map((link) => ({
-      id: link.id || createId(),
-      source: link.source,
-      target: link.target,
-      type: link.type || "eats",
+    .map(normalizeLink);
+  // Trashed organisms of this map. An organism that is also on the map (for example after an
+  // undo) is not in the trash.
+  const onMap = new Set(organisms.map((organism) => organism.id));
+  const trash = (Array.isArray(source.trash) ? source.trash : [])
+    .filter((entry) => entry && entry.organism && entry.organism.id && !onMap.has(entry.organism.id) && Number(entry.trashedAt) > 0)
+    .map((entry) => ({
+      organism: normalizeOrganism(entry.organism),
+      links: (Array.isArray(entry.links) ? entry.links : []).filter((link) => link && link.source && link.target).map(normalizeLink),
+      trashedAt: Number(entry.trashedAt),
     }));
-  return { organisms, links, view: isValidView(source.view) ? { ...source.view } : { ...DEFAULT_VIEW } };
+  return { organisms, links, trash, view: isValidView(source.view) ? { ...source.view } : { ...DEFAULT_VIEW } };
 }
 
 // ---------- Start-up ----------
@@ -1463,7 +1644,9 @@ function cleanUpUnusedImages() {
   const used = new Set();
   records.forEach((record) => {
     if (record.kind !== "map" || record.deleted) return;
-    normalizeMapData(record.data).organisms.forEach((organism) => organism.imageId && used.add(organism.imageId));
+    const data = normalizeMapData(record.data);
+    // Organisms in the trash keep their image until they are deleted for good.
+    [...data.organisms, ...data.trash.map((entry) => entry.organism)].forEach((organism) => organism.imageId && used.add(organism.imageId));
   });
   const cutoff = Date.now() - IMAGE_CLEANUP_AGE_MS;
   records.forEach((record) => {

@@ -494,6 +494,34 @@ button:hover,
   gap: 4px;
 }
 
+.template-target {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.template-target legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 800;
+}
+
+.template-target .choice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.template-target .choice input {
+  width: auto;
+  margin: 0;
+}
+
+
 .template-name {
   font-weight: 800;
 }
@@ -846,9 +874,9 @@ button:hover,
 }
 
 .legend .legend-line {
-  width: 18px;
-  height: 3px;
-  border-radius: 2px;
+  width: 46px;
+  height: 6px;
+  flex: none;
 }
 
 .legend i {
