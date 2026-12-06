@@ -92,6 +92,7 @@ Check the current numbers on <https://supabase.com/pricing>. At the time of writ
 | Sync error "relation ... motd_records does not exist" | Run `supabase/schema.sql` (step 2). |
 | Sync error mentioning "row-level security" | Run `supabase/schema.sql` again; it restores the policies. |
 | Sync stopped after a quiet week | Restore the paused project in the Supabase dashboard. |
+| Signed out by itself | The sync dialog shows when and why. "Renewed in two places at once" means two tabs renewed the same sign-in; the app now allows one active tab. Other reasons: look at the Auth logs in the **Logs** section of the Supabase dashboard. On iPhone/iPad, Safari may also clear a site's stored data after 7 days without using it. Your projects stay on the device; sign in again. |
 
 **Forgot the password?** Devices that are already signed in keep working. To set a new one, run this in
 the SQL Editor with your own email and new password (do not delete the user instead: that also deletes

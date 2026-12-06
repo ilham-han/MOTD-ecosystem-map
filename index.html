@@ -34,17 +34,13 @@
           <summary class="panel-summary"><h2 id="projects-heading" data-i18n="projects">Projects</h2></summary>
           <div class="panel-body">
             <ul id="project-list" class="project-list" aria-labelledby="projects-heading"></ul>
-            <label>
-              <span data-i18n="projectName">Project name</span>
-              <input id="project-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
-            </label>
             <div class="button-row">
               <button id="new-project" class="primary" type="button" data-i18n="newProject">New project</button>
               <button id="open-templates" type="button" data-i18n="newFromTemplate">Template</button>
             </div>
             <div class="button-row">
+              <button id="rename-project" type="button" data-i18n="renameProject">Rename</button>
               <button id="duplicate-project" type="button" data-i18n="duplicateProject">Duplicate</button>
-              <button id="delete-project" class="danger" type="button" data-i18n="deleteProject">Delete project</button>
             </div>
             <div class="button-row">
               <button id="export-world" type="button" data-i18n="exportProject">Export project</button>
@@ -53,7 +49,10 @@
                 <input id="import-project" type="file" accept="application/json,.json" />
               </label>
             </div>
-            <button id="open-trash" class="full-width trash-button" type="button"><span id="trash-label">Trash</span></button>
+            <div class="button-row">
+              <button id="delete-project" class="danger" type="button" data-i18n="deleteProject">Delete project</button>
+              <button id="open-trash" class="trash-button" type="button"><span id="trash-label">Trash</span></button>
+            </div>
           </div>
         </details>
 
@@ -156,10 +155,14 @@
               <span data-i18n="language">Language</span>
               <select id="language-select"></select>
             </label>
-            <div class="mode-switch" data-i18n-aria-label="viewControls" aria-label="Map view controls">
-              <button id="arrange-map" type="button" data-i18n="arrange">Arrange</button>
-              <button id="toggle-labels" type="button" aria-pressed="true">Labels on</button>
-            </div>
+            <details id="views-menu" class="views-menu">
+              <summary data-i18n="views">View</summary>
+              <div class="views-list">
+                <label><input type="checkbox" data-view="labels" /> <span data-i18n="viewLabels">Labels</span></label>
+                <label><input type="checkbox" data-view="legend" /> <span data-i18n="viewLegend">Legend</span></label>
+                <label><input type="checkbox" data-view="checks" /> <span data-i18n="viewChecks">Worldbuilding checks</span></label>
+              </div>
+            </details>
           </div>
         </header>
 
@@ -167,7 +170,6 @@
 
         <section id="canvas-viewport" class="canvas-wrap" data-i18n-aria-label="canvasLabel" aria-label="Ecosystem map canvas">
           <button id="show-left" class="edge-toggle edge-left" type="button">» <span data-i18n="showLeft">Menu</span></button>
-          <button id="show-right" class="edge-toggle edge-right" type="button"><span data-i18n="showRight">Details</span> «</button>
           <div id="map-stage">
             <svg id="map-lines" aria-hidden="true"></svg>
             <div id="map-canvas"></div>
@@ -179,27 +181,20 @@
             <button id="zoom-reset" type="button" data-i18n="zoomReset">Reset</button>
             <button id="zoom-fit" type="button" data-i18n="zoomFit">Fit all</button>
           </div>
-          <div class="legend">
-            <span><i class="producer"></i><span data-i18n="roles.producer">Producer</span></span>
-            <span><i class="herbivore"></i><span data-i18n="roles.herbivore">Herbivore</span></span>
-            <span><i class="predator"></i><span data-i18n="roles.predator">Predator</span></span>
-            <span><i class="parasite"></i><span data-i18n="roles.parasite">Parasite</span></span>
-            <span><i class="decomposer"></i><span data-i18n="roles.decomposer">Decomposer</span></span>
-            <span><i class="apex"></i><span data-i18n="legendApex">Apex</span></span>
-            <span id="legend-relations" class="legend-relations"></span>
-          </div>
-        </section>
-      </main>
+          <section id="checks-panel" class="float-panel checks-panel" aria-labelledby="checks-title" hidden>
+            <header class="float-head">
+              <h2 id="checks-title" data-i18n="worldChecks">Worldbuilding Checks</h2>
+              <button id="close-checks" class="icon-button" type="button" data-i18n-aria-label="close" aria-label="Close">×</button>
+            </header>
+            <ul id="checks" class="checks"></ul>
+          </section>
 
-      <aside class="inspector">
-        <button id="hide-right" class="side-toggle side-toggle-right" type="button"><span data-i18n="hideRight">Hide details</span> »</button>
-        <details class="panel detail collapsible" data-section="detail" open>
-          <summary class="panel-summary"><h2 data-i18n="selectedOrganism">Selected Organism</h2></summary>
-          <div class="panel-body">
-            <div id="empty-detail" class="empty-state" data-i18n="emptyDetail">
-              Select a creature or plant on the map to inspect its role.
-            </div>
-            <form id="detail-form" class="hidden">
+          <section id="organism-popup" class="float-panel organism-popup" aria-labelledby="organism-popup-title" hidden>
+            <header class="float-head">
+              <h2 id="organism-popup-title" data-i18n="selectedOrganism">Selected Organism</h2>
+              <button id="close-organism" class="icon-button" type="button" data-i18n-aria-label="close" aria-label="Close">×</button>
+            </header>
+            <form id="detail-form">
               <label>
                 <span data-i18n="name">Name</span>
                 <input id="detail-name" type="text" dir="auto" />
@@ -217,7 +212,7 @@
               </label>
               <label>
                 <span data-i18n="nicheNotes">Niche notes</span>
-                <textarea id="detail-notes" rows="6" dir="auto"></textarea>
+                <textarea id="detail-notes" rows="4" dir="auto"></textarea>
               </label>
               <label>
                 <span data-i18n="creatureImage">Creature image</span>
@@ -229,16 +224,20 @@
                 <button id="delete-organism" class="danger" type="button" data-i18n="delete">Delete</button>
               </div>
             </form>
-          </div>
-        </details>
+          </section>
 
-        <details class="panel collapsible" data-section="checks" open>
-          <summary class="panel-summary"><h2 data-i18n="worldChecks">Worldbuilding Checks</h2></summary>
-          <div class="panel-body">
-            <ul id="checks" class="checks"></ul>
+          <div class="legend">
+            <span><i class="producer"></i><span data-i18n="roles.producer">Producer</span></span>
+            <span><i class="herbivore"></i><span data-i18n="roles.herbivore">Herbivore</span></span>
+            <span><i class="predator"></i><span data-i18n="roles.predator">Predator</span></span>
+            <span><i class="parasite"></i><span data-i18n="roles.parasite">Parasite</span></span>
+            <span><i class="decomposer"></i><span data-i18n="roles.decomposer">Decomposer</span></span>
+            <span><i class="apex"></i><span data-i18n="legendApex">Apex</span></span>
+            <span id="legend-relations" class="legend-relations"></span>
           </div>
-        </details>
-      </aside>
+        </section>
+      </main>
+
     </div>
 
     <dialog id="sync-dialog" class="app-dialog sync-dialog" aria-labelledby="sync-title">
@@ -247,6 +246,7 @@
       <form id="sync-login-form" hidden>
         <p class="hint" data-i18n="syncIntro">Sign in to keep your projects in sync across your devices.</p>
         <p class="hint" data-i18n="syncOwnerOnly">Use the account you created in Supabase. Nobody can sign up here.</p>
+        <p id="sync-signed-out-note" class="error-text" hidden></p>
         <label>
           <span data-i18n="email">Email</span>
           <input id="sync-email" type="email" autocomplete="username" required />
@@ -272,30 +272,53 @@
     </dialog>
 
     <dialog id="template-dialog" class="app-dialog" aria-labelledby="template-title">
-      <h2 id="template-title" data-i18n="templateTitle">Start from a template</h2>
-      <p class="hint" data-i18n="templateIntro">A template creates a new project with its own copy of the maps.</p>
+      <h2 id="template-title" data-i18n="templateTitle">Add maps from a template</h2>
+      <p id="template-intro" class="hint" dir="auto"></p>
       <form id="template-form">
         <div id="template-list" class="template-list"></div>
-        <fieldset class="template-target">
-          <legend data-i18n="templateTarget">Put it in</legend>
-          <label class="choice">
-            <input type="radio" name="template-target" value="project" checked />
-            <span data-i18n="templateAsProject">A new project</span>
-          </label>
-          <label class="choice">
-            <input type="radio" name="template-target" value="map" />
-            <span id="template-as-map" dir="auto">The open project</span>
-          </label>
-        </fieldset>
-        <label id="template-name-field">
-          <span data-i18n="projectNameFromTemplate">Name of the new project</span>
-          <input id="template-project-name" type="text" dir="auto" maxlength="120" autocomplete="off" required />
-        </label>
         <div class="button-row">
-          <button class="primary" type="submit" data-i18n="createFromTemplate">Create</button>
+          <button class="primary" type="submit" data-i18n="addTemplate">Add maps</button>
           <button id="template-cancel" type="button" data-i18n="cancel">Cancel</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="project-dialog" class="app-dialog" aria-labelledby="project-dialog-title">
+      <h2 id="project-dialog-title" data-i18n="newProject">New project</h2>
+      <form id="project-form">
+        <label>
+          <span data-i18n="projectName">Project name</span>
+          <input id="new-project-name" type="text" dir="auto" maxlength="120" autocomplete="off" required />
+        </label>
+        <fieldset class="start-choice">
+          <legend data-i18n="startWith">Start with</legend>
+          <div id="project-start-list" class="template-list"></div>
+        </fieldset>
+        <div class="button-row">
+          <button class="primary" type="submit" data-i18n="create">Create</button>
+          <button id="project-cancel" type="button" data-i18n="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="rename-dialog" class="app-dialog" aria-labelledby="rename-title">
+      <h2 id="rename-title" data-i18n="renameProjectTitle">Rename project</h2>
+      <form id="rename-form">
+        <label>
+          <span data-i18n="projectName">Project name</span>
+          <input id="rename-input" type="text" dir="auto" maxlength="120" autocomplete="off" required />
+        </label>
+        <div class="button-row">
+          <button class="primary" type="submit" data-i18n="save">Save</button>
+          <button id="rename-cancel" type="button" data-i18n="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="tab-dialog" class="app-dialog" aria-labelledby="tab-title">
+      <h2 id="tab-title" data-i18n="otherTabTitle">Open in another tab</h2>
+      <p class="hint" data-i18n="otherTabText">This app is now in use in another tab.</p>
+      <button id="use-here" class="primary full-width" type="button" data-i18n="useHere">Use in this tab</button>
     </dialog>
 
     <dialog id="trash-dialog" class="app-dialog" aria-labelledby="trash-title">
@@ -314,6 +337,7 @@
     <script src="./storage.js"></script>
     <script src="./images.js"></script>
     <script src="./sync-config.js"></script>
+    <script src="./tabs.js"></script>
     <script src="./sync.js"></script>
     <script src="./app.js"></script>
   </body>

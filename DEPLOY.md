@@ -1,7 +1,7 @@
 # Deploy MOTD Ecosystem Map
 
 The app is a static site: `index.html`, `styles.css`, `app.js`, `i18n.js`, `templates.js`, `storage.js`,
-`images.js`, `sync.js`, `sync-config.js`, the `vendor/` folder and `site.webmanifest`.
+`images.js`, `tabs.js`, `sync.js`, `sync-config.js`, the `vendor/` folder and `site.webmanifest`.
 (`supabase/` holds the database setup for cloud sync and is not needed by the site itself.)
 There is no build step and no server code, so any static host works. Upload the files as they are,
 with `index.html` at the root.

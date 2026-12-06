@@ -42,6 +42,8 @@ const RECOMPRESS_OVER_CHARS = 300 * 1024;
 const TRASH_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const SECTIONS_KEY = "motd-sections";
 const PANELS_KEY = "motd-panels";
+const VIEWS_KEY = "motd-views";
+const DEFAULT_VIEWS = { labels: true, legend: true, checks: false };
 
 // All projects, maps and images, keyed by id (see storage.js for the record shape).
 const records = new Map();
@@ -50,7 +52,12 @@ let activeProjectId = null;
 let activeMapId = null;
 let state = { organisms: [], links: [], trash: [] };
 let selectedId = null;
-let labelsVisible = true;
+// What the View menu shows on the canvas.
+let views = { ...DEFAULT_VIEWS };
+// The organism window opens when an organism is clicked and closes with its × (or Esc).
+let popupOpen = false;
+// A drag ends with a click event; that click should not open the organism window.
+let suppressNodeClick = false;
 let view = { ...DEFAULT_VIEW };
 let undoStack = [];
 let contentChanged = false;
@@ -67,10 +74,10 @@ const linkForm = document.querySelector("#link-form");
 const linkSource = document.querySelector("#link-source");
 const linkTarget = document.querySelector("#link-target");
 const detailForm = document.querySelector("#detail-form");
-const emptyDetail = document.querySelector("#empty-detail");
+const organismPopup = document.querySelector("#organism-popup");
+const checksPanel = document.querySelector("#checks-panel");
 const checks = document.querySelector("#checks");
 const projectList = document.querySelector("#project-list");
-const projectNameInput = document.querySelector("#project-name");
 const projectCrumb = document.querySelector("#project-crumb");
 const mapTitle = document.querySelector("#map-title");
 const mapTabs = document.querySelector("#map-tabs");
@@ -133,7 +140,8 @@ function addImage(src) {
 // Content edits (anything that pushes an undo step) also bump "last edited" and queue a cloud upload.
 function save() {
   const map = activeMap();
-  if (!map) return;
+  // A tab that handed over to another tab no longer writes.
+  if (!map || !TabGuard.isActive()) return;
   map.data = { organisms: state.organisms, links: state.links, trash: state.trash || [], view: { ...view } };
   pendingWrites.add(map.id);
   if (contentChanged) {
@@ -194,7 +202,6 @@ function render() {
   renderDetail();
   renderChecks();
   applyView();
-  renderToggleLabels();
   renderProjects();
   renderMapTabs();
   renderTrashButton();
@@ -218,12 +225,14 @@ function renderNodes() {
       ${src ? `<img class="node-image" src="${escapeHtml(src)}" alt="">` : ""}
       <strong dir="auto">${escapeHtml(organism.name)}</strong>
       <small>${escapeHtml(t(`roles.${organism.role}`))}</small>
-      <p dir="auto">${labelsVisible ? escapeHtml(organism.notes || t("noNotes")) : ""}</p>
+      <p dir="auto">${views.labels ? escapeHtml(organism.notes || t("noNotes")) : ""}</p>
     `;
     node.addEventListener("pointerdown", startNodeDrag);
     node.addEventListener("click", (event) => {
       event.stopPropagation();
       selectedId = organism.id;
+      if (suppressNodeClick) suppressNodeClick = false;
+      else popupOpen = true;
       render();
     });
     canvas.appendChild(node);
@@ -277,7 +286,7 @@ function renderLines() {
     line.dataset.type = link.type;
     lines.appendChild(line);
 
-    if (labelsVisible) {
+    if (views.labels) {
       const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
       label.setAttribute("x", (x1 + x2) / 2);
       label.setAttribute("y", (y1 + y2) / 2 - 8);
@@ -313,9 +322,9 @@ function renderSelects() {
 }
 
 function renderDetail() {
-  const organism = state.organisms.find((item) => item.id === selectedId);
-  detailForm.classList.toggle("hidden", !organism);
-  emptyDetail.classList.toggle("hidden", Boolean(organism));
+  const organism = popupOpen ? state.organisms.find((item) => item.id === selectedId) : null;
+  if (!organism) popupOpen = false;
+  organismPopup.hidden = !organism;
   if (!organism) return;
 
   document.querySelector("#detail-name").value = organism.name;
@@ -378,7 +387,6 @@ function renderProjects() {
     })
     .join("");
   if (!project) return;
-  if (document.activeElement !== projectNameInput) projectNameInput.value = project.name;
   projectCrumb.textContent = displayName(project.name, "untitledProject");
 }
 
@@ -416,6 +424,7 @@ function startNodeDrag(event) {
   const start = screenToWorld(event.clientX, event.clientY);
   const origin = { x: organism.x, y: organism.y };
   let moved = false;
+  suppressNodeClick = false;
 
   selectedId = id;
   renderDetail();
@@ -439,6 +448,7 @@ function startNodeDrag(event) {
   };
 
   const stop = () => {
+    if (moved) suppressNodeClick = true;
     node.removeEventListener("pointermove", move);
     node.removeEventListener("pointerup", stop);
   };
@@ -448,7 +458,7 @@ function startNodeDrag(event) {
 }
 
 function startPan(event) {
-  if (event.target.closest(".node") || event.target.closest("button") || event.target.closest(".legend")) return;
+  if (event.target.closest(".node, button, .legend, .float-panel")) return;
   const start = { x: event.clientX, y: event.clientY, viewX: view.x, viewY: view.y };
   viewport.setPointerCapture(event.pointerId);
 
@@ -499,21 +509,57 @@ organismForm.addEventListener("submit", async (event) => {
   const imageId = await readImageInput(document.querySelector("#organism-image"));
   if (imageId === null) return;
   pushUndo();
-  const center = screenToWorld(viewport.getBoundingClientRect().left + viewport.clientWidth / 2, viewport.getBoundingClientRect().top + viewport.clientHeight / 2);
+  const role = document.querySelector("#organism-role").value;
+  const spot = freeSpot(role, Boolean(imageId));
   const organism = {
     id: createId(),
     name: document.querySelector("#organism-name").value.trim(),
-    role: document.querySelector("#organism-role").value,
+    role,
     notes: document.querySelector("#organism-notes").value.trim(),
-    x: clamp(center.x - NODE_WIDTH / 2 + Math.random() * 80 - 40, 0, CANVAS_WIDTH - NODE_WIDTH),
-    y: clamp(center.y - NODE_BASE_HEIGHT / 2 + Math.random() * 80 - 40, 0, CANVAS_HEIGHT - NODE_BASE_HEIGHT),
+    x: spot.x,
+    y: spot.y,
     imageId,
   };
   state.organisms.push(organism);
   selectedId = organism.id;
   organismForm.reset();
   render();
+  if (!anyOrganismOnScreen([organism])) centerOn(organism);
 });
+
+// New organisms go into the column of their role (producers on the left, apex threats on the
+// right, like a food chain), in the first free place from the top, so they never land on top of
+// another one. When the column is full they go to the middle of the screen.
+const ROLE_COLUMNS = { producer: 320, herbivore: 760, decomposer: 1180, parasite: 1600, predator: 2050, apex: 2540 };
+const ROW_START = 200;
+const ROW_STEP = 250;
+
+function freeSpot(role, withImage) {
+  const x = ROLE_COLUMNS[role] ?? 1200;
+  const height = withImage ? 230 : NODE_BASE_HEIGHT;
+  const gap = 24;
+  const overlaps = (y) =>
+    state.organisms.some(
+      (item) =>
+        item.x < x + NODE_WIDTH + gap && item.x + NODE_WIDTH + gap > x && item.y < y + height + gap && item.y + nodeHeight(item) + gap > y,
+    );
+  for (let y = ROW_START; y + height <= CANVAS_HEIGHT; y += ROW_STEP) {
+    if (!overlaps(y)) return { x, y };
+  }
+  const center = screenToWorld(viewport.getBoundingClientRect().left + viewport.clientWidth / 2, viewport.getBoundingClientRect().top + viewport.clientHeight / 2);
+  return {
+    x: clamp(center.x - NODE_WIDTH / 2, 0, CANVAS_WIDTH - NODE_WIDTH),
+    y: clamp(center.y - height / 2, 0, CANVAS_HEIGHT - height),
+  };
+}
+
+// Pans (without zooming) so the organism is in the middle of the canvas.
+function centerOn(organism) {
+  view.x = viewport.clientWidth / 2 - (organism.x + NODE_WIDTH / 2) * view.scale;
+  view.y = viewport.clientHeight / 2 - (organism.y + nodeHeight(organism) / 2) * view.scale;
+  applyView();
+  save();
+}
 
 linkForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -547,7 +593,8 @@ document.querySelector("#delete-organism").addEventListener("click", () => {
   if (!state.organisms.some((item) => item.id === selectedId)) return;
   pushUndo();
   trashOrganisms([selectedId]);
-  selectedId = state.organisms[0]?.id || null;
+  selectedId = null;
+  popupOpen = false;
   render();
 });
 
@@ -597,30 +644,61 @@ document.querySelector("#clear-world").addEventListener("click", () => {
   pushUndo();
   trashOrganisms(state.organisms.map((organism) => organism.id));
   selectedId = null;
-  render();
-});
-
-document.querySelector("#arrange-map").addEventListener("click", () => {
-  pushUndo();
-  const byRole = { producer: 320, herbivore: 760, decomposer: 1180, parasite: 1600, predator: 2050, apex: 2540 };
-  state.organisms.forEach((organism, index) => {
-    organism.x = byRole[organism.role] || 1200;
-    organism.y = 260 + (index % 8) * 210;
-  });
+  popupOpen = false;
   render();
 });
 
 // ---------- View controls ----------
 
-document.querySelector("#toggle-labels").addEventListener("click", () => {
-  labelsVisible = !labelsVisible;
+// View menu (like View in a word processor): labels, legend and worldbuilding checks can each be
+// shown or hidden. The choice is remembered in this browser.
+const viewsMenu = document.querySelector("#views-menu");
+
+function restoreViews() {
+  const saved = readJsonKey(VIEWS_KEY);
+  views = { ...DEFAULT_VIEWS };
+  Object.keys(DEFAULT_VIEWS).forEach((key) => {
+    if (typeof saved[key] === "boolean") views[key] = saved[key];
+  });
+  applyViews();
+}
+
+function setView(key, value) {
+  views[key] = value;
+  safeSet(VIEWS_KEY, JSON.stringify(views));
+  applyViews();
   render();
+}
+
+function applyViews() {
+  viewsMenu.querySelectorAll("input[data-view]").forEach((input) => {
+    input.checked = Boolean(views[input.dataset.view]);
+  });
+  document.querySelector(".legend").hidden = !views.legend;
+  checksPanel.hidden = !views.checks;
+}
+
+viewsMenu.addEventListener("change", (event) => {
+  const input = event.target.closest("input[data-view]");
+  if (input) setView(input.dataset.view, input.checked);
 });
 
-// Left menu and right details panel: hidden with the button inside each panel, shown again with
-// the button on the canvas edge. The choice is remembered.
+// The menu closes when clicking anywhere else.
+document.addEventListener("click", (event) => {
+  if (viewsMenu.open && !viewsMenu.contains(event.target)) viewsMenu.open = false;
+});
+
+document.querySelector("#close-checks").addEventListener("click", () => setView("checks", false));
+
+document.querySelector("#close-organism").addEventListener("click", () => {
+  popupOpen = false;
+  renderDetail();
+});
+
+// The menu is hidden with the button inside it and shown again with the button on the canvas edge.
+// The choice is remembered.
 function setPanelHidden(side, hidden) {
-  shell.classList.toggle(side === "left" ? "sidebar-hidden" : "inspector-hidden", hidden);
+  shell.classList.toggle("sidebar-hidden", hidden);
   const panels = readJsonKey(PANELS_KEY);
   panels[side] = hidden;
   safeSet(PANELS_KEY, JSON.stringify(panels));
@@ -629,13 +707,10 @@ function setPanelHidden(side, hidden) {
 
 document.querySelector("#hide-left").addEventListener("click", () => setPanelHidden("left", true));
 document.querySelector("#show-left").addEventListener("click", () => setPanelHidden("left", false));
-document.querySelector("#hide-right").addEventListener("click", () => setPanelHidden("right", true));
-document.querySelector("#show-right").addEventListener("click", () => setPanelHidden("right", false));
 
 function restorePanels() {
   const panels = readJsonKey(PANELS_KEY);
   shell.classList.toggle("sidebar-hidden", panels.left === true);
-  shell.classList.toggle("inspector-hidden", panels.right === true);
 }
 
 // Every menu section can be folded open or closed; the choice is remembered per section.
@@ -652,12 +727,6 @@ function setUpSections() {
     section.querySelector("summary").addEventListener("click", () => remember(!section.open));
     section.addEventListener("toggle", () => remember(section.open));
   });
-}
-
-function renderToggleLabels() {
-  const labelsButton = document.querySelector("#toggle-labels");
-  labelsButton.textContent = labelsVisible ? t("labelsOn") : t("labelsOff");
-  labelsButton.setAttribute("aria-pressed", String(labelsVisible));
 }
 
 const languageSelect = document.querySelector("#language-select");
@@ -682,6 +751,33 @@ document.querySelector("#zoom-reset").addEventListener("click", () => {
 document.querySelector("#zoom-fit").addEventListener("click", fitToContent);
 
 // Zooms and pans so every organism of the map is on screen.
+// Parts of the canvas covered by its own controls: open windows (organism, checks) on the left or
+// right, legend and zoom buttons at the top or bottom. "Fit all" uses only what stays visible.
+function coveredSides() {
+  const box = viewport.getBoundingClientRect();
+  const sides = { left: 0, right: 0, top: 0, bottom: 0 };
+  const onCanvas = (element) => !element.hidden && getComputedStyle(element).position === "absolute" && element.getBoundingClientRect().width > 0;
+  [organismPopup, checksPanel].filter(onCanvas).forEach((panel) => {
+    const rect = panel.getBoundingClientRect();
+    if (rect.left + rect.width / 2 < box.left + box.width / 2) sides.left = Math.max(sides.left, rect.right - box.left);
+    else sides.right = Math.max(sides.right, box.right - rect.left);
+  });
+  [document.querySelector(".legend"), document.querySelector(".zoom-controls")].filter(onCanvas).forEach((bar) => {
+    const rect = bar.getBoundingClientRect();
+    if (rect.top + rect.height / 2 > box.top + box.height / 2) sides.bottom = Math.max(sides.bottom, box.bottom - rect.top);
+    else sides.top = Math.max(sides.top, rect.bottom - box.top);
+  });
+  // Never leave less than half of the canvas in either direction.
+  const across = box.width / 4;
+  const down = box.height / 4;
+  return {
+    left: Math.min(sides.left, across),
+    right: Math.min(sides.right, across),
+    top: Math.min(sides.top, down),
+    bottom: Math.min(sides.bottom, down),
+  };
+}
+
 function fitToContent() {
   const width = viewport.clientWidth;
   const height = viewport.clientHeight;
@@ -689,16 +785,19 @@ function fitToContent() {
   if (!state.organisms.length) {
     view = { ...DEFAULT_VIEW };
   } else {
+    const covered = coveredSides();
+    const freeWidth = width - covered.left - covered.right;
+    const freeHeight = height - covered.top - covered.bottom;
     const minX = Math.min(...state.organisms.map((item) => item.x));
     const minY = Math.min(...state.organisms.map((item) => item.y));
     const maxX = Math.max(...state.organisms.map((item) => item.x + NODE_WIDTH));
     const maxY = Math.max(...state.organisms.map((item) => item.y + nodeHeight(item)));
-    const padding = 80;
-    const scale = clamp(Math.min((width - padding * 2) / (maxX - minX), (height - padding * 2) / (maxY - minY)), 0.25, 1.2);
+    const padding = 40;
+    const scale = clamp(Math.min((freeWidth - padding * 2) / (maxX - minX), (freeHeight - padding * 2) / (maxY - minY)), 0.25, 1.2);
     view = {
       scale,
-      x: (width - (maxX - minX) * scale) / 2 - minX * scale,
-      y: (height - (maxY - minY) * scale) / 2 - minY * scale,
+      x: covered.left + (freeWidth - (maxX - minX) * scale) / 2 - minX * scale,
+      y: covered.top + (freeHeight - (maxY - minY) * scale) / 2 - minY * scale,
     };
   }
   applyView();
@@ -724,77 +823,107 @@ projectList.addEventListener("click", (event) => {
   openProject(button.dataset.projectId);
 });
 
-projectNameInput.addEventListener("input", () => {
+// Rename: only on Save, so the list does not change while typing.
+const renameDialog = document.querySelector("#rename-dialog");
+const renameInput = document.querySelector("#rename-input");
+
+document.querySelector("#rename-project").addEventListener("click", () => {
   const project = activeProject();
   if (!project) return;
-  project.name = projectNameInput.value;
-  markChanged(project);
-  renderProjects();
+  renameInput.value = project.name;
+  openDialog(renameDialog);
+  renameInput.select();
 });
 
-projectNameInput.addEventListener("change", () => {
+document.querySelector("#rename-form").addEventListener("submit", (event) => {
+  event.preventDefault();
   const project = activeProject();
-  if (!project) return;
-  project.name = projectNameInput.value.trim() || t("untitledProject");
-  projectNameInput.value = project.name;
+  const name = renameInput.value.trim();
+  closeDialog(renameDialog);
+  if (!project || !name || name === project.name) return;
+  project.name = name;
   markChanged(project);
-  renderProjects();
-  renderMapTabs();
+  render();
 });
+
+document.querySelector("#rename-cancel").addEventListener("click", () => closeDialog(renameDialog));
+
+// New project: nothing is created until Create. It starts empty or from a template.
+const projectDialog = document.querySelector("#project-dialog");
+const projectStartList = document.querySelector("#project-start-list");
+const newProjectNameInput = document.querySelector("#new-project-name");
+let projectNameTouched = false;
+
+function templateOption(name, value, title, description, meta, checked) {
+  return `<label class="template-option">
+    <input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? " checked" : ""} />
+    <span class="template-text">
+      <span class="template-name" dir="auto">${escapeHtml(title)}</span>
+      <span class="template-description" dir="auto">${escapeHtml(description)}</span>
+      ${meta ? `<span class="template-meta">${escapeHtml(meta)}</span>` : ""}
+    </span>
+  </label>`;
+}
+
+function templateMeta(template) {
+  return `${I18N.plural("mapCount", template.mapCount)} · ${I18N.plural("organismCount", template.organismCount)}`;
+}
 
 document.querySelector("#new-project").addEventListener("click", () => {
-  createProject(t("untitledProject"), [{ name: t("newMapName", { count: 1 }) }]);
-  projectNameInput.focus();
-  projectNameInput.select();
+  const templates = Templates.list(I18N.getLanguage());
+  projectStartList.innerHTML =
+    templateOption("start", "", t("startEmpty"), t("startEmptyDescription"), "", true) +
+    templates.map((template) => templateOption("start", template.id, template.name, template.description, templateMeta(template), false)).join("");
+  projectNameTouched = false;
+  suggestProjectName();
+  openDialog(projectDialog);
+  newProjectNameInput.select();
 });
 
+newProjectNameInput.addEventListener("input", () => {
+  projectNameTouched = true;
+});
+
+projectStartList.addEventListener("change", () => {
+  if (!projectNameTouched) suggestProjectName();
+});
+
+// Suggests the template's name (or "Untitled project"), numbered when that name is already used.
+function suggestProjectName() {
+  const templateId = projectStartList.querySelector("input:checked")?.value;
+  const template = Templates.list(I18N.getLanguage()).find((item) => item.id === templateId);
+  newProjectNameInput.value = uniqueProjectName(template ? template.name : t("untitledProject"));
+}
+
+document.querySelector("#project-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const templateId = projectStartList.querySelector("input:checked")?.value || "";
+  const name = newProjectNameInput.value.trim();
+  closeDialog(projectDialog);
+  if (templateId) {
+    const template = Templates.build(templateId, I18N.getLanguage(), createId);
+    createProject(name || template.name, template.maps);
+  } else {
+    createProject(name || t("untitledProject"), [{ name: t("newMapName", { count: 1 }) }]);
+  }
+});
+
+document.querySelector("#project-cancel").addEventListener("click", () => closeDialog(projectDialog));
+
+// Template: adds the template's maps to the open project as new map tabs.
 const templateDialog = document.querySelector("#template-dialog");
 const templateList = document.querySelector("#template-list");
-const templateNameInput = document.querySelector("#template-project-name");
-const templateForm = document.querySelector("#template-form");
 
 document.querySelector("#open-templates").addEventListener("click", () => {
+  const project = activeProject();
+  if (!project) return;
   const templates = Templates.list(I18N.getLanguage());
   templateList.innerHTML = templates
-    .map((template, index) => {
-      const meta = `${I18N.plural("mapCount", template.mapCount)} · ${I18N.plural("organismCount", template.organismCount)}`;
-      return `<label class="template-option">
-        <input type="radio" name="template" value="${escapeHtml(template.id)}"${index === 0 ? " checked" : ""} />
-        <span class="template-text">
-          <span class="template-name" dir="auto">${escapeHtml(template.name)}</span>
-          <span class="template-description" dir="auto">${escapeHtml(template.description)}</span>
-          <span class="template-meta">${escapeHtml(meta)}</span>
-        </span>
-      </label>`;
-    })
+    .map((template, index) => templateOption("template", template.id, template.name, template.description, templateMeta(template), index === 0))
     .join("");
-  const project = activeProject();
-  document.querySelector("#template-as-map").textContent = t("templateAsMap", { project: displayName(project?.name, "untitledProject") });
-  templateForm.querySelector('input[name="template-target"][value="project"]').checked = true;
-  renderTemplateTarget();
-  suggestTemplateName();
+  document.querySelector("#template-intro").textContent = t("templateIntro", { project: displayName(project.name, "untitledProject") });
   openDialog(templateDialog);
 });
-
-// "The open project" adds the template's maps there; the project name is then not needed.
-function renderTemplateTarget() {
-  const intoProject = templateForm.querySelector('input[name="template-target"]:checked')?.value === "map";
-  document.querySelector("#template-name-field").hidden = intoProject;
-  templateNameInput.required = !intoProject;
-}
-
-templateForm.addEventListener("change", (event) => {
-  if (event.target.name === "template-target") renderTemplateTarget();
-});
-
-templateList.addEventListener("change", suggestTemplateName);
-
-// The new project gets the template's name, numbered when that name is already in use.
-function suggestTemplateName() {
-  const selected = templateList.querySelector("input:checked");
-  const template = Templates.list(I18N.getLanguage()).find((item) => item.id === selected?.value);
-  if (template) templateNameInput.value = uniqueProjectName(template.name);
-}
 
 function uniqueProjectName(base) {
   return uniqueName(base, liveProjects());
@@ -812,15 +941,10 @@ function uniqueName(base, items) {
 document.querySelector("#template-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const selected = templateList.querySelector("input:checked");
-  if (!selected) return;
-  const template = Templates.build(selected.value, I18N.getLanguage(), createId);
   const project = activeProject();
-  const intoProject = templateForm.querySelector('input[name="template-target"]:checked')?.value === "map" && project;
+  if (!selected || !project) return;
+  const template = Templates.build(selected.value, I18N.getLanguage(), createId);
   closeDialog(templateDialog);
-  if (!intoProject) {
-    createProject(templateNameInput.value.trim() || template.name, template.maps);
-    return;
-  }
   const added = template.maps.map((map) => addMap(uniqueName(map.name, mapsOf(project.id)), map.data, false));
   if (added[0]) openMap(added[0].id);
 });
@@ -974,6 +1098,7 @@ function restoreOrganism(mapId, organismId) {
   pushUndo();
   const organism = putBackOrganism(state, entry);
   selectedId = organism.id;
+  popupOpen = true;
   render();
   if (!anyOrganismOnScreen([organism])) fitToContent();
 }
@@ -1083,6 +1208,12 @@ document.querySelector("#empty-trash").addEventListener("click", () => {
 });
 
 document.querySelector("#trash-close").addEventListener("click", () => closeDialog(trashDialog));
+
+// Shown when the app was opened in another tab. It cannot be dismissed: this tab has stopped
+// saving and syncing. "Use in this tab" reloads it, which makes it the active tab again.
+const tabDialog = document.querySelector("#tab-dialog");
+tabDialog.addEventListener("cancel", (event) => event.preventDefault());
+document.querySelector("#use-here").addEventListener("click", () => window.location.reload());
 
 function openDialog(dialog) {
   if (typeof dialog.showModal === "function") dialog.showModal();
@@ -1200,7 +1331,8 @@ function openMap(mapId) {
   map.data = normalizeMapData(map.data);
   state = { organisms: map.data.organisms, links: map.data.links, trash: map.data.trash };
   view = isValidView(map.data.view) ? { ...map.data.view } : { ...DEFAULT_VIEW };
-  selectedId = state.organisms[0]?.id || null;
+  selectedId = null;
+  popupOpen = false;
   // Undo history belongs to one map; never undo into another map or project.
   undoStack = [];
   contentChanged = false;
@@ -1405,8 +1537,22 @@ function renderSync(sync) {
   document.querySelector("#sync-last").textContent = sync.lastSyncedAt
     ? t("lastSynced", { time: I18N.formatDate(sync.lastSyncedAt) })
     : t("notSyncedYet");
+  const note = document.querySelector("#sync-signed-out-note");
+  const signedOut = sync.signedOutNote && sync.signedOutNote.at;
+  note.hidden = !signedOut || signedIn;
+  note.textContent = signedOut
+    ? t("syncSignedOutUnexpected", { time: I18N.formatDate(sync.signedOutNote.at), reason: signOutReason(sync.signedOutNote.code) })
+    : "";
   document.querySelector("#sync-error-detail").textContent =
     sync.status === "error" && sync.error ? t("syncErrorDetail", { message: sync.error }) : "";
+}
+
+// Plain-language reason for an automatic sign-out, from the server's error code.
+function signOutReason(code) {
+  if (code === "refresh_token_already_used") return t("reasonTokenReused");
+  if (code === "refresh_token_not_found" || code === "session_not_found") return t("reasonSessionGone");
+  if (code === "session_expired") return t("reasonSessionExpired");
+  return code ? t("reasonOther", { code }) : t("reasonUnknown");
 }
 
 syncButton.addEventListener("click", () => {
@@ -1449,9 +1595,16 @@ function setBusy(form, busy) {
 // ---------- Keyboard and window ----------
 
 viewport.addEventListener("pointerdown", startPan);
+// Older browsers without overflow: clip can still scroll the canvas box (for example to show a
+// focused field); the map is moved with the view instead, so undo any such scroll.
+viewport.addEventListener("scroll", () => {
+  if (viewport.scrollLeft || viewport.scrollTop) viewport.scrollTo(0, 0);
+});
 viewport.addEventListener(
   "wheel",
   (event) => {
+    // Scrolling inside a window on the canvas scrolls that window, not the map.
+    if (event.target.closest(".float-panel, .legend")) return;
     event.preventDefault();
     const factor = event.deltaY > 0 ? 0.9 : 1.1;
     zoomAt(view.scale * factor, event.clientX, event.clientY);
@@ -1460,6 +1613,13 @@ viewport.addEventListener(
 );
 
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+    if (viewsMenu.open) viewsMenu.open = false;
+    else if (popupOpen) {
+      popupOpen = false;
+      renderDetail();
+    }
+  }
   // Leave Ctrl+Z to text fields so typing can be undone there.
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !event.target.closest("input, textarea")) {
     event.preventDefault();
@@ -1657,9 +1817,22 @@ function cleanUpUnusedImages() {
 async function init() {
   I18N.applyDocument();
   restorePanels();
+  restoreViews();
   setUpSections();
   renderSync(CloudSync.getState());
   render();
+  // Older tabs of this app save and step back before this one reads the data.
+  await TabGuard.claim({
+    release: async () => {
+      await flushSave();
+      await CloudSync.pause();
+    },
+    yielded: () => {
+      const dialog = document.querySelector("#tab-dialog");
+      document.querySelectorAll("dialog[open]").forEach((open) => open !== dialog && closeDialog(open));
+      openDialog(dialog);
+    },
+  });
   let stored = [];
   try {
     stored = await ProjectStore.getAll();

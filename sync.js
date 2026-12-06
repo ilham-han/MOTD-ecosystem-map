@@ -9,6 +9,8 @@
  *   2. push: upsert every local record marked dirty. A database trigger ignores an upload
  *      that is older than the row already stored, so a slow device cannot overwrite newer work.
  * Sign-in is by email and password of an account the owner created in the Supabase dashboard.
+ * When the session ends without the user signing out (for example a renewal the server refused),
+ * the reason is kept so the sync dialog can explain it.
  */
 const CloudSync = (() => {
   const config = window.MOTD_SYNC_CONFIG || {};
@@ -21,6 +23,8 @@ const CloudSync = (() => {
   const INTERVAL_MS = 60000;
   const LAST_USER_KEY = "motd-sync-last-user";
   const LAST_SYNC_KEY = "motd-sync-last-time";
+  const AUTH_PROBLEM_KEY = "motd-sync-auth-problem";
+  const SIGNED_OUT_KEY = "motd-sync-signed-out";
 
   let client = null;
   let session = null;
@@ -32,6 +36,8 @@ const CloudSync = (() => {
   let status = "off";
   let lastError = "";
   let lastSyncedAt = Number(safeGet(LAST_SYNC_KEY)) || 0;
+  let paused = false;
+  let signingOut = false;
   const listeners = [];
 
   function safeGet(key) {
@@ -68,7 +74,34 @@ const CloudSync = (() => {
       signedIn: Boolean(session),
       lastSyncedAt,
       error: lastError,
+      signedOutNote: session ? null : readJson(SIGNED_OUT_KEY),
     };
+  }
+
+  function readJson(key) {
+    try {
+      return JSON.parse(safeGet(key)) || null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  // Remembers why the server refused to renew the session (error code such as
+  // refresh_token_already_used), to explain an automatic sign-out afterwards.
+  async function authFetch(input, init) {
+    const response = await fetch(input, init);
+    const url = typeof input === "string" ? input : input.url || String(input);
+    if (!response.ok && url.includes("/auth/v1/token") && url.includes("grant_type=refresh_token")) {
+      let code = String(response.status);
+      try {
+        const body = await response.clone().json();
+        code = body.error_code || body.code || code;
+      } catch (error) {
+        // keep the status code
+      }
+      safeSet(AUTH_PROBLEM_KEY, JSON.stringify({ code: String(code), at: Date.now() }));
+    }
+    return response;
   }
 
   function onChange(listener) {
@@ -92,6 +125,8 @@ const CloudSync = (() => {
       setStatus("off");
       return;
     }
+    // A session saved by an earlier visit: if it cannot be renewed on load, that is an automatic sign-out too.
+    let hadSession = Boolean(safeGet("motd-sync-auth"));
     try {
       await loadLibrary();
       client = window.supabase.createClient(config.supabaseUrl, config.supabaseKey, {
@@ -101,19 +136,27 @@ const CloudSync = (() => {
           detectSessionInUrl: false,
           storageKey: "motd-sync-auth",
         },
+        global: { fetch: authFetch },
       });
+      if (paused) client.auth.stopAutoRefresh();
     } catch (error) {
       setStatus("error", error);
       return;
     }
 
     client.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "SIGNED_OUT" && (session || hadSession) && !signingOut) {
+        const problem = readJson(AUTH_PROBLEM_KEY);
+        const recent = problem && Date.now() - problem.at < 10 * 60 * 1000;
+        safeSet(SIGNED_OUT_KEY, JSON.stringify({ at: Date.now(), code: recent ? problem.code : "" }));
+      }
+      hadSession = false;
       session = nextSession;
       // Supabase advises not to call other client methods inside this callback directly.
       setTimeout(() => {
         if (session) {
           handleUser(session.user);
-          syncNow();
+          if (!paused) syncNow();
         } else {
           setStatus("signedOut");
         }
@@ -147,6 +190,8 @@ const CloudSync = (() => {
     const { data, error } = await client.auth.signInWithPassword({ email, password });
     if (error) throw error;
     session = data.session;
+    safeSet(SIGNED_OUT_KEY, "");
+    safeSet(AUTH_PROBLEM_KEY, "");
   }
 
   async function signOut() {
@@ -158,20 +203,35 @@ const CloudSync = (() => {
     }
     clearTimeout(timer);
     // "local" signs out this device only; projects stay saved in this browser.
-    await client.auth.signOut({ scope: "local" });
+    signingOut = true;
+    try {
+      await client.auth.signOut({ scope: "local" });
+    } finally {
+      signingOut = false;
+    }
     session = null;
+    safeSet(SIGNED_OUT_KEY, "");
     setStatus("signedOut");
   }
 
+  // Another tab took over: stop syncing and stop renewing the session here, so only one tab
+  // renews it. Waits for a sync that is already running.
+  async function pause() {
+    paused = true;
+    clearTimeout(timer);
+    if (client) client.auth.stopAutoRefresh();
+    if (currentRun) await currentRun.catch(() => {});
+  }
+
   function schedule(delay = AUTO_SYNC_DELAY_MS) {
-    if (!client || !session) return;
+    if (!client || !session || paused) return;
     if (status !== "syncing") setStatus(navigator.onLine === false ? "offline" : "pending");
     clearTimeout(timer);
     timer = setTimeout(syncNow, delay);
   }
 
   function syncNow() {
-    if (!client || !session) return Promise.resolve();
+    if (!client || !session || paused) return Promise.resolve();
     clearTimeout(timer);
     if (running) {
       runAgain = true;
@@ -309,5 +369,6 @@ const CloudSync = (() => {
     signOut,
     syncNow,
     schedule,
+    pause,
   };
 })();

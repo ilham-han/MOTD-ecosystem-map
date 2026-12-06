@@ -59,10 +59,14 @@ All text lives in `i18n.js`. English (`en`) is the reference.
 
 One **project** is one worldbuilding world. A project holds one or more **ecosystem maps**.
 
-**Projects panel** (top of the left sidebar), most recently edited first:
+**Projects panel** (top of the menu), most recently edited first:
 
-- **New project** starts a project with one empty map and puts the cursor in **Project name**.
-- **Template** opens a list of ready-made worlds. Pick one, then choose where it goes: **A new project** (give it a name; a number is added when the name is already used) or **The open project** (its maps are added as new map tabs). The template itself never changes, so you can use it as often as you like.
+- **New project** opens a dialog: a name and what to start with, **Empty** (one empty map) or one of
+  the templates. Nothing is created until **Create**. The suggested name gets a number when it is
+  already used.
+- **Template** adds the maps of a ready-made world to the open project as new map tabs. The template
+  itself never changes, so you can use it as often as you like.
+- **Rename** changes the name of the open project (only when you press **Save**).
 - **Duplicate** copies the whole project with all its maps.
 - **Delete project** moves the project, with all its maps, to the trash.
 - **Trash** (with the number of items) lists deleted projects, maps and organisms. **Restore** brings one back (a map also brings back its project when that was deleted too); **Delete forever** and **Empty trash** remove them for good. Items are removed for good automatically after 30 days. A restored organism comes back with its relationships; a relationship to an organism that is still in the trash returns when that one is restored. With cloud sync on, the trash is the same on all your devices.
@@ -71,7 +75,7 @@ One **project** is one worldbuilding world. A project holds one or more **ecosys
 
 **Map tabs** (above the canvas) switch between the maps of the open project; **+ New map** adds one.
 The **Ecosystem map** panel renames, duplicates or deletes (to the trash) the open map, imports a map file into the
-project, or clears the map (its organisms go to the trash). **Delete** on a selected organism also moves it to the trash. Undo (`Ctrl+Z` / `Cmd+Z`) works per map, while that map stays open.
+project, or clears the map (its organisms go to the trash). **Delete** in the organism window also moves it to the trash. Undo (`Ctrl+Z` / `Cmd+Z`) works per map, while that map stays open.
 
 Everything is saved automatically in this browser with IndexedDB (falling back to `localStorage`,
 about 5 MB, where IndexedDB is unavailable). Without cloud sync, saved projects belong to one browser
@@ -82,14 +86,23 @@ Data from earlier versions is moved over on first load: each old project becomes
 
 ## Layout
 
-- Every section of the left sidebar (Projects, Ecosystem map, Add organism, Add relationship) and of the
-  right sidebar (Selected organism, Worldbuilding checks) folds open or closed when you click its title.
-  The app remembers which sections are open.
-- **« Hide menu** (top of the left sidebar) and **Hide details »** (top of the right sidebar) hide a
-  sidebar. Hide both to use the whole screen for the canvas. **» Menu** and **Details «** at the edges
-  of the canvas bring them back.
-- **Fit all** (next to the zoom buttons) zooms and pans so every organism is in view. A map that opens
-  with all its organisms off screen does this by itself.
+- The menu on the left has four sections (Projects, Ecosystem map, Add organism, Add relationship);
+  each folds open or closed when you click its title. The app remembers which sections are open.
+- **« Hide menu** hides the menu so the canvas fills the screen; **» Menu** on the canvas brings it back.
+- Click an organism to open its window (name, role, notes, image, **Save**, **Delete**). Close it with
+  **×** or `Esc`; dragging an organism does not open it. On phones it slides up from the bottom.
+- **View** (top bar) switches on or off, like the View menu of a word processor:
+  **Labels** (relationship names and organism notes on the map), **Legend**, and
+  **Worldbuilding checks** (hints about what the ecosystem still lacks, in a window on the canvas).
+  The choices are remembered.
+- A new organism is placed in the column of its role, from producers on the left to apex threats on
+  the right, in the first free spot, so organisms never land on top of each other. Drag to move them.
+- **Fit all** (next to the zoom buttons) zooms and pans so every organism is in view, next to any open
+  window, legend and zoom buttons rather than under them. A map that opens with all its organisms off
+  screen does this by itself.
+- The app works in one browser tab at a time. Opening it in a second tab makes the first one save,
+  stop and show **Use in this tab**. Two tabs would otherwise overwrite each other's work and could
+  end the cloud sync sign-in.
 
 ## Add a template
 
