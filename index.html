@@ -30,7 +30,7 @@
         </div>
         <button id="hide-left" class="side-toggle" type="button">« <span data-i18n="hideLeft">Hide menu</span></button>
 
-        <details class="panel projects-panel collapsible" data-section="projects" open>
+        <details class="panel projects-panel collapsible" data-section="projects">
           <summary class="panel-summary"><h2 id="projects-heading" data-i18n="projects">Projects</h2></summary>
           <div class="panel-body">
             <ul id="project-list" class="project-list" aria-labelledby="projects-heading"></ul>
@@ -56,27 +56,35 @@
           </div>
         </details>
 
-        <details class="panel world-panel collapsible" data-section="world" open>
+        <details class="panel world-panel collapsible" data-section="world">
           <summary class="panel-summary"><h2 data-i18n="worldPanel">World</h2></summary>
-          <div class="panel-body">
-            <div class="world-scope" role="tablist" data-i18n-aria-label="worldScope" aria-label="Show">
-              <button id="world-scope-world" type="button" role="tab" aria-selected="true" data-i18n="worldScopeWorld">Whole world</button>
-              <button id="world-scope-map" type="button" role="tab" aria-selected="false"><span id="world-scope-map-label">This map</span></button>
-            </div>
-            <p id="world-hint" class="hint"></p>
-            <label class="world-description">
-              <span id="world-description-label" data-i18n="worldDescription">Description</span>
-              <textarea id="world-description" rows="3"></textarea>
+          <div class="panel-body sheet" data-sheet="world">
+            <p class="hint" data-sheet-intro></p>
+            <label class="sheet-description">
+              <span data-i18n="worldDescription">Description</span>
+              <textarea rows="3" data-sheet-description data-i18n-placeholder="worldDescriptionPlaceholder"></textarea>
             </label>
-            <ul id="world-properties" class="world-properties"></ul>
-            <select id="world-add" class="world-add" data-i18n-aria-label="addProperty" aria-label="Add property"></select>
-            <ul id="world-hints" class="world-hints" data-i18n-aria-label="worldHints" aria-label="Hints" hidden></ul>
+            <ul class="sheet-properties" data-sheet-properties></ul>
+            <select class="sheet-add" data-sheet-add data-i18n-aria-label="addProperty" aria-label="Add property"></select>
+            <ul class="sheet-hints" data-sheet-hints data-i18n-aria-label="worldHints" aria-label="Hints" hidden></ul>
+            <button class="link-button" type="button" data-sheet-show-ignored hidden></button>
           </div>
         </details>
 
-        <details class="panel map-panel collapsible" data-section="map" open>
+        <details class="panel map-panel collapsible" data-section="map">
           <summary class="panel-summary"><h2 data-i18n="mapPanel">Ecosystem map</h2></summary>
           <div class="panel-body">
+            <div class="sheet" data-sheet="ecosystem">
+              <p class="hint" data-sheet-intro></p>
+              <label class="sheet-description">
+                <span data-i18n="ecosystemDescription">About this ecosystem</span>
+                <textarea rows="3" data-sheet-description data-i18n-placeholder="ecosystemDescriptionPlaceholder"></textarea>
+              </label>
+              <ul class="sheet-properties" data-sheet-properties></ul>
+              <select class="sheet-add" data-sheet-add data-i18n-aria-label="addProperty" aria-label="Add property"></select>
+              <ul class="sheet-hints" data-sheet-hints data-i18n-aria-label="worldHints" aria-label="Hints" hidden></ul>
+              <button class="link-button" type="button" data-sheet-show-ignored hidden></button>
+            </div>
             <div class="button-row">
               <button id="rename-map" type="button" data-i18n="renameMap">Rename map</button>
               <button id="duplicate-map" type="button" data-i18n="duplicateMap">Duplicate map</button>
@@ -96,7 +104,7 @@
           </div>
         </details>
 
-        <details class="panel collapsible" data-section="organism" open>
+        <details class="panel collapsible" data-section="organism">
           <summary class="panel-summary"><h2 data-i18n="addOrganism">Add Organism</h2></summary>
           <div class="panel-body">
             <form id="organism-form">
@@ -128,7 +136,7 @@
           </div>
         </details>
 
-        <details class="panel collapsible" data-section="relationship" open>
+        <details class="panel collapsible" data-section="relationship">
           <summary class="panel-summary"><h2 data-i18n="addRelationship">Add Relationship</h2></summary>
           <div class="panel-body">
             <form id="link-form">

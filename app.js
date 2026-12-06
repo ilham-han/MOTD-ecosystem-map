@@ -40,7 +40,7 @@ const SAVE_DELAY_MS = 400;
 const IMAGE_CLEANUP_AGE_MS = 24 * 60 * 60 * 1000;
 const RECOMPRESS_OVER_CHARS = 300 * 1024;
 const TRASH_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
-const SECTIONS_KEY = "motd-sections";
+const SECTIONS_KEY = "motd-sections"; // no longer used; removed on load
 const PANELS_KEY = "motd-panels";
 const VIEWS_KEY = "motd-views";
 const DEFAULT_VIEWS = { labels: true, legend: true, checks: false };
@@ -231,7 +231,7 @@ function renderNodes() {
     node.style.top = `${organism.y}px`;
     node.dataset.id = organism.id;
     node.innerHTML = `
-      ${src ? `<img class="node-image" src="${escapeHtml(src)}" alt="">` : ""}
+      ${src ? `<img class="node-image" src="${escapeHtml(src)}" alt="" draggable="false">` : ""}
       <strong dir="auto">${escapeHtml(organism.name)}</strong>
       <small>${escapeHtml(t(`roles.${organism.role}`))}</small>
       <p dir="auto">${views.labels ? escapeHtml(organism.notes || t("noNotes")) : ""}</p>
@@ -384,7 +384,10 @@ function renderChecks() {
   ];
   checks.innerHTML = [
     ...messages.map((message) => `<li class="${message.good ? "good" : ""}">${escapeHtml(message.text)}</li>`),
-    ...renderWorldHints().map((hint) => `<li class="world-hint"><span class="hint-tag">${escapeHtml(t("worldPanel"))}</span> ${escapeHtml(hint)}</li>`),
+    ...visibleWorldHints().map(
+      (hint) =>
+        `<li class="world-hint"><span class="hint-tag">${escapeHtml(t(hint.scope === "world" ? "worldPanel" : "ecosystemTag"))}</span> ${escapeHtml(hint.text)}</li>`,
+    ),
   ].join("");
 }
 
@@ -518,6 +521,8 @@ function startNodeDrag(event) {
   const node = event.currentTarget;
   const organism = state.organisms.find((item) => item.id === node.dataset.id);
   if (!organism) return;
+  // No text selection or native drag from this press (they showed ghost copies of the card).
+  event.preventDefault();
   const pointerId = event.pointerId;
   const start = { x: event.clientX, y: event.clientY };
   const grab = screenToWorld(event.clientX, event.clientY);
@@ -1065,18 +1070,16 @@ function restorePanels() {
 }
 
 // Every menu section can be folded open or closed; the choice is remembered per section.
+// Every menu section starts closed on each visit; open the one you need. (Older versions
+// remembered which were folded; that setting is no longer used.)
 function setUpSections() {
-  const saved = readJsonKey(SECTIONS_KEY);
+  try {
+    localStorage.removeItem(SECTIONS_KEY);
+  } catch {
+    // Storage blocked: nothing to clean up.
+  }
   document.querySelectorAll("details[data-section]").forEach((section) => {
-    if (saved[section.dataset.section] === false) section.open = false;
-    const remember = (open) => {
-      const sections = readJsonKey(SECTIONS_KEY);
-      sections[section.dataset.section] = open;
-      safeSet(SECTIONS_KEY, JSON.stringify(sections));
-    };
-    // Saved on the click itself (the "toggle" event comes a moment later) and again on toggle.
-    section.querySelector("summary").addEventListener("click", () => remember(!section.open));
-    section.addEventListener("toggle", () => remember(section.open));
+    section.open = false;
   });
 }
 
@@ -1635,47 +1638,35 @@ function openProject(projectId, mapId) {
   openMap(target.id);
 }
 
-// ---------- World ----------
+// ---------- World and ecosystem ----------
 
-// "World" in the menu: what the open project's world is like (project.data.world) and what is
-// different in the open map (map.data.habitat). Each sheet is a description and a list of
-// properties { key, label?, value }: key is one of WORLD_PRESETS or "custom-<id>" with its own
-// label. A map property with the same key as a world property overrides it; a map with no value
-// for it uses the world value. Earth values (verified against NASA, NOAA/WMO and USGS figures,
-// see README) are shown in grey for comparison.
+// Two "sheets" describe where the organisms live:
+//   - the World section: the whole world of the open project (project.data.world), the same for
+//     all its maps: atmosphere, gravity, day length, climate...
+//   - the Ecosystem map section: the open map's own ecosystem (map.data.habitat): habitat type,
+//     location, energy source, light, water...
+// Each sheet is { description, properties: [{ key, label?, value }], ignoredHints: [id] }. A key is
+// one of the suggestions below or "custom-<id>" with its own label. Where both sheets have the same
+// key (temperature, light...), the ecosystem's value counts for that map.
 const WORLD_PRESETS = [
-  { key: "oxygen", earth: true },
-  { key: "carbonDioxide", earth: true },
-  { key: "pressure", earth: true },
-  { key: "gravity", earth: true },
-  { key: "temperature", earth: true },
-  { key: "dayLength", earth: true },
-  { key: "yearLength", earth: true },
-  { key: "axialTilt", earth: true },
-  { key: "light", earth: true },
-  { key: "waterCover", earth: true },
-  { key: "salinity", earth: true },
-  { key: "dissolvedOxygen", earth: true },
-  { key: "humidity" },
-  { key: "terrain" },
-  { key: "climate" },
-  { key: "soil" },
+  "oxygen", "carbonDioxide", "pressure", "gravity", "temperature", "dayLength", "yearLength",
+  "axialTilt", "light", "waterCover", "salinity", "humidity", "terrain", "climate", "soil",
 ];
-const WORLD_SCOPE_KEY = "motd-world-scope";
+const ECOSYSTEM_PRESETS = [
+  "habitatType", "location", "energySource", "light", "temperature", "humidity", "water",
+  "dissolvedOxygen", "salinity", "terrain", "soil", "depthAltitude", "size", "climate",
+];
+// Earth values shown for comparison (sources in README) and examples for the ecosystem fields.
+const EARTH_KEYS = new Set([
+  "oxygen", "carbonDioxide", "pressure", "gravity", "temperature", "dayLength", "yearLength",
+  "axialTilt", "light", "waterCover", "salinity", "dissolvedOxygen",
+]);
+const EXAMPLE_KEYS = new Set(["habitatType", "location", "energySource", "water", "depthAltitude", "size"]);
+const PRESET_KEYS = new Set([...WORLD_PRESETS, ...ECOSYSTEM_PRESETS]);
 const OTHER_PROPERTY = "__other";
-const worldPanel = document.querySelector(".world-panel");
-const worldDescription = document.querySelector("#world-description");
-const worldProperties = document.querySelector("#world-properties");
-const worldAdd = document.querySelector("#world-add");
-let worldScope = "world";
-let worldSignature = "";
-try {
-  if (localStorage.getItem(WORLD_SCOPE_KEY) === "map") worldScope = "map";
-} catch (error) {
-  // Without storage the panel opens on the whole world.
-}
+const MAX_IGNORED_HINTS = 50;
 
-const presetOf = (key) => WORLD_PRESETS.find((preset) => preset.key === key);
+const isPreset = (key) => PRESET_KEYS.has(key);
 
 function normalizeSheet(sheet) {
   const source = sheet && typeof sheet === "object" ? sheet : {};
@@ -1684,22 +1675,24 @@ function normalizeSheet(sheet) {
   (Array.isArray(source.properties) ? source.properties : []).forEach((property) => {
     if (!property || typeof property.key !== "string" || !property.key || seen.has(property.key)) return;
     const label = typeof property.label === "string" ? property.label.trim() : "";
-    if (!presetOf(property.key) && !label) return;
+    if (!isPreset(property.key) && !label) return;
     seen.add(property.key);
     const item = { key: property.key, value: typeof property.value === "string" ? property.value : "" };
-    if (label && !presetOf(property.key)) item.label = label;
+    if (label && !isPreset(property.key)) item.label = label;
     properties.push(item);
   });
-  return { description: typeof source.description === "string" ? source.description : "", properties };
+  const ignoredHints = (Array.isArray(source.ignoredHints) ? source.ignoredHints : [])
+    .filter((id) => typeof id === "string" && id)
+    .slice(-MAX_IGNORED_HINTS);
+  return { description: typeof source.description === "string" ? source.description : "", properties, ignoredHints };
 }
 
 function propertyName(property) {
-  return presetOf(property.key) ? t(`prop_${property.key}`) : property.label;
+  return isPreset(property.key) ? t(`prop_${property.key}`) : property.label;
 }
 
 function earthHint(key) {
-  const preset = presetOf(key);
-  return preset && preset.earth ? t("earthValue", { value: t(`earth_${key}`) }) : "";
+  return EARTH_KEYS.has(key) ? t("earthValue", { value: t(`earth_${key}`) }) : "";
 }
 
 function worldSheet(project = activeProject()) {
@@ -1715,192 +1708,192 @@ function habitatSheet(map = activeMap()) {
   return map.data.habitat;
 }
 
-// The rows shown: on "Whole world" the world's properties; on a map, every world property (with
-// the map's own value, if any) followed by the properties only this map has.
-function worldRows() {
-  const world = worldSheet();
-  if (worldScope === "world") return world.properties.map((property) => ({ ...property, own: true }));
-  const habitat = habitatSheet();
-  const rows = world.properties.map((property) => {
-    const local = habitat.properties.find((item) => item.key === property.key);
-    return { key: property.key, label: property.label, value: local ? local.value : "", inherited: property.value, fromWorld: true, own: Boolean(local) };
+// One editor per sheet, built from the same markup ([data-sheet] in index.html).
+function sheetEditor(scope) {
+  const root = document.querySelector(`[data-sheet="${scope}"]`);
+  const intro = root.querySelector("[data-sheet-intro]");
+  const description = root.querySelector("[data-sheet-description]");
+  const list = root.querySelector("[data-sheet-properties]");
+  const add = root.querySelector("[data-sheet-add]");
+  const hintList = root.querySelector("[data-sheet-hints]");
+  const showIgnored = root.querySelector("[data-sheet-show-ignored]");
+  const presets = scope === "world" ? WORLD_PRESETS : ECOSYSTEM_PRESETS;
+  const sheet = () => (scope === "world" ? worldSheet() : habitatSheet());
+  let signature = "";
+
+  // Grey text in an empty field: Earth for the world; for the ecosystem the world's value, an
+  // example, or Earth.
+  function placeholder(key) {
+    if (scope === "ecosystem") {
+      const shared = worldSheet().properties.find((property) => property.key === key && property.value.trim());
+      if (shared) return t("worldValue", { value: shared.value.trim() });
+      if (EXAMPLE_KEYS.has(key)) return t(`ex_${key}`);
+    }
+    return earthHint(key);
+  }
+
+  function currentSignature() {
+    const project = activeProject();
+    const map = activeMap();
+    return JSON.stringify([I18N.getLanguage(), project && project.id, project && project.name, map && map.id, map && map.name, worldSheet(project), habitatSheet(map)]);
+  }
+
+  function render(force = false) {
+    const project = activeProject();
+    const map = activeMap();
+    if (!project || !map) return;
+    const next = currentSignature();
+    if (!force && next === signature) return;
+    // Never rebuild the fields under the cursor; a change from another device shows on leaving them.
+    if (!force && root.contains(document.activeElement)) return;
+    signature = next;
+    const data = sheet();
+    intro.textContent = scope === "world" ? t("worldIntro", { project: project.name }) : t("ecosystemIntro", { map: map.name });
+    description.value = data.description;
+    list.innerHTML = data.properties
+      .map((property) => {
+        const name = propertyName(property);
+        const remove = escapeHtml(t("removeProperty", { name }));
+        return `<li class="sheet-property" data-key="${escapeHtml(property.key)}">
+          <label>
+            <span class="sheet-property-name">${escapeHtml(name)}</span>
+            <input type="text" value="${escapeHtml(property.value)}" placeholder="${escapeHtml(placeholder(property.key))}" />
+          </label>
+          <button class="icon-button" type="button" data-action="remove" aria-label="${remove}" title="${remove}">×</button>
+        </li>`;
+      })
+      .join("");
+    const used = new Set(data.properties.map((property) => property.key));
+    add.innerHTML = [
+      `<option value="">${escapeHtml(t("addProperty"))}</option>`,
+      ...presets.filter((key) => !used.has(key)).map((key) => `<option value="${key}">${escapeHtml(t(`prop_${key}`))}</option>`),
+      `<option value="${OTHER_PROPERTY}">${escapeHtml(t("otherProperty"))}</option>`,
+    ].join("");
+    renderHints();
+  }
+
+  // The hints whose value comes from this sheet, without the ones ignored here.
+  function renderHints() {
+    const data = sheet();
+    const mine = activeProject() && activeMap() ? worldHints().filter((hint) => hint.scope === scope) : [];
+    const shown = mine.filter((hint) => !data.ignoredHints.includes(hint.id));
+    const ignored = mine.length - shown.length;
+    const ignoreLabel = escapeHtml(t("ignoreHint"));
+    hintList.innerHTML = shown
+      .map((hint) => `<li data-hint="${escapeHtml(hint.id)}"><span>${escapeHtml(hint.text)}</span><button type="button" class="hint-ignore" title="${ignoreLabel}">${ignoreLabel}</button></li>`)
+      .join("");
+    hintList.hidden = !shown.length;
+    showIgnored.hidden = !ignored;
+    showIgnored.textContent = t("showIgnored", { count: ignored });
+  }
+
+  // A typed change: saved and synced like any other edit, without rebuilding the fields.
+  function changed() {
+    const project = activeProject();
+    if (!project) return;
+    if (scope === "ecosystem" && activeMap()) markChanged(activeMap());
+    markChanged(project);
+    signature = currentSignature();
+    renderChecks();
+  }
+
+  function addProperty(property) {
+    sheet().properties.push(property);
+    changed();
+    render(true);
+    const input = list.querySelector(`.sheet-property[data-key="${CSS.escape(property.key)}"] input`);
+    if (input) input.focus();
+  }
+
+  description.addEventListener("input", () => {
+    sheet().description = description.value;
+    changed();
   });
-  habitat.properties
-    .filter((property) => !world.properties.some((item) => item.key === property.key))
-    .forEach((property) => rows.push({ ...property, own: true }));
-  return rows;
+
+  list.addEventListener("input", (event) => {
+    const item = event.target.closest(".sheet-property");
+    if (!item || event.target.tagName !== "INPUT") return;
+    const property = sheet().properties.find((entry) => entry.key === item.dataset.key);
+    if (property) property.value = event.target.value;
+    changed();
+  });
+
+  list.addEventListener("click", (event) => {
+    const item = event.target.closest("button[data-action=remove]") && event.target.closest(".sheet-property");
+    if (!item) return;
+    const data = sheet();
+    data.properties = data.properties.filter((entry) => entry.key !== item.dataset.key);
+    changed();
+    render(true);
+  });
+
+  hintList.addEventListener("click", (event) => {
+    const item = event.target.closest(".hint-ignore") && event.target.closest("li[data-hint]");
+    if (!item) return;
+    const data = sheet();
+    data.ignoredHints = [...data.ignoredHints.filter((id) => id !== item.dataset.hint), item.dataset.hint].slice(-MAX_IGNORED_HINTS);
+    changed();
+    renderHints();
+  });
+
+  showIgnored.addEventListener("click", () => {
+    const current = new Set(worldHints().map((hint) => hint.id));
+    const data = sheet();
+    data.ignoredHints = data.ignoredHints.filter((id) => !current.has(id));
+    changed();
+    renderHints();
+  });
+
+  add.addEventListener("change", () => {
+    const key = add.value;
+    add.value = "";
+    if (!key) return;
+    if (key !== OTHER_PROPERTY) {
+      addProperty({ key, value: "" });
+      return;
+    }
+    askName({ title: t("newPropertyTitle"), label: t("propertyName"), value: "", button: t("add") }, (label) =>
+      addProperty({ key: `custom-${createId()}`, label, value: "" }),
+    );
+  });
+
+  // Leaving the fields shows any change that arrived from another device meanwhile.
+  root.addEventListener("focusout", () =>
+    setTimeout(() => {
+      if (!root.contains(document.activeElement)) render(true);
+    }, 0),
+  );
+
+  return { render, renderHints };
 }
 
-function currentWorldSignature() {
-  const project = activeProject();
-  const map = activeMap();
-  return JSON.stringify([
-    I18N.getLanguage(),
-    worldScope,
-    project && project.id,
-    project && project.name,
-    map && map.id,
-    map && map.name,
-    worldSheet(project),
-    habitatSheet(map),
-  ]);
-}
+const worldEditor = sheetEditor("world");
+const ecosystemEditor = sheetEditor("ecosystem");
 
 function renderWorld(force = false) {
-  const project = activeProject();
-  const map = activeMap();
-  if (!project || !map) return;
-  const signature = currentWorldSignature();
-  if (!force && signature === worldSignature) return;
-  // Never rebuild the fields under the cursor; a change from another device shows on leaving them.
-  if (!force && worldPanel.contains(document.activeElement)) return;
-  worldSignature = signature;
-  const onMap = worldScope === "map";
-  const worldButton = document.querySelector("#world-scope-world");
-  const mapButton = document.querySelector("#world-scope-map");
-  worldButton.setAttribute("aria-selected", String(!onMap));
-  mapButton.setAttribute("aria-selected", String(onMap));
-  document.querySelector("#world-scope-map-label").textContent = t("worldScopeMap", { name: map.name });
-  mapButton.title = t("worldScopeMap", { name: map.name });
-  document.querySelector("#world-hint").textContent = onMap ? t("worldHintMap", { map: map.name }) : t("worldHintWorld", { project: project.name });
-  document.querySelector("#world-description-label").textContent = t(onMap ? "habitatDescription" : "worldDescription");
-  worldDescription.placeholder = t(onMap ? "habitatDescriptionPlaceholder" : "worldDescriptionPlaceholder");
-  worldDescription.value = (onMap ? habitatSheet(map) : worldSheet(project)).description;
-
-  const rows = worldRows();
-  worldProperties.innerHTML = rows
-    .map((row) => {
-      const name = escapeHtml(propertyName(row));
-      const placeholder = row.fromWorld && row.inherited ? row.inherited : earthHint(row.key);
-      let button = "";
-      if (row.fromWorld && row.own) {
-        button = `<button class="icon-button" type="button" data-action="reset" aria-label="${escapeHtml(t("useWorldValue", { name: propertyName(row) }))}" title="${escapeHtml(t("useWorldValue", { name: propertyName(row) }))}">↺</button>`;
-      } else if (!row.fromWorld) {
-        button = `<button class="icon-button" type="button" data-action="remove" aria-label="${escapeHtml(t("removeProperty", { name: propertyName(row) }))}" title="${escapeHtml(t("removeProperty", { name: propertyName(row) }))}">×</button>`;
-      }
-      return `<li class="world-property${row.fromWorld && !row.own ? " inherited" : ""}" data-key="${escapeHtml(row.key)}">
-        <label>
-          <span class="world-property-name">${name}${row.fromWorld ? ` <small>${escapeHtml(t("fromWorld"))}</small>` : ""}</span>
-          <input type="text" value="${escapeHtml(row.value)}" placeholder="${escapeHtml(placeholder)}" />
-        </label>
-        ${button || '<span class="icon-spacer"></span>'}
-      </li>`;
-    })
-    .join("");
-
-  const used = new Set(rows.map((row) => row.key));
-  worldAdd.innerHTML = [
-    `<option value="">${escapeHtml(t("addProperty"))}</option>`,
-    ...WORLD_PRESETS.filter((preset) => !used.has(preset.key)).map(
-      (preset) => `<option value="${preset.key}">${escapeHtml(t(`prop_${preset.key}`))}</option>`,
-    ),
-    `<option value="${OTHER_PROPERTY}">${escapeHtml(t("otherProperty"))}</option>`,
-  ].join("");
+  worldEditor.render(force);
+  ecosystemEditor.render(force);
 }
-
-// A typed change: saved and synced like any other edit, without rebuilding the fields.
-function worldChanged() {
-  const project = activeProject();
-  if (!project) return;
-  if (worldScope === "map" && activeMap()) markChanged(activeMap());
-  markChanged(project);
-  worldSignature = currentWorldSignature();
-  renderChecks();
-}
-
-function setWorldScope(scope) {
-  worldScope = scope;
-  safeSet(WORLD_SCOPE_KEY, scope);
-  renderWorld(true);
-}
-
-document.querySelector("#world-scope-world").addEventListener("click", () => setWorldScope("world"));
-document.querySelector("#world-scope-map").addEventListener("click", () => setWorldScope("map"));
-
-worldDescription.addEventListener("input", () => {
-  (worldScope === "map" ? habitatSheet() : worldSheet()).description = worldDescription.value;
-  worldChanged();
-});
-
-worldProperties.addEventListener("input", (event) => {
-  const item = event.target.closest(".world-property");
-  if (!item || event.target.tagName !== "INPUT") return;
-  const key = item.dataset.key;
-  const value = event.target.value;
-  if (worldScope === "world") {
-    const property = worldSheet().properties.find((entry) => entry.key === key);
-    if (property) property.value = value;
-  } else {
-    const habitat = habitatSheet();
-    const worldProperty = worldSheet().properties.find((entry) => entry.key === key);
-    const local = habitat.properties.find((entry) => entry.key === key);
-    if (local) local.value = value;
-    else habitat.properties.push(worldProperty && worldProperty.label ? { key, label: worldProperty.label, value } : { key, value });
-    // A cleared override of a world property goes back to the world value.
-    if (worldProperty && !value) habitat.properties = habitat.properties.filter((entry) => entry.key !== key);
-    item.classList.toggle("inherited", Boolean(worldProperty && !value));
-  }
-  worldChanged();
-});
-
-worldProperties.addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-action]");
-  const item = button && button.closest(".world-property");
-  if (!item) return;
-  const sheet = worldScope === "map" ? habitatSheet() : worldSheet();
-  sheet.properties = sheet.properties.filter((entry) => entry.key !== item.dataset.key);
-  worldChanged();
-  renderWorld(true);
-});
-
-// Leaving the fields shows any change that arrived from another device meanwhile.
-worldPanel.addEventListener("focusout", () =>
-  setTimeout(() => {
-    if (!worldPanel.contains(document.activeElement)) renderWorld(true);
-  }, 0),
-);
-
-function addWorldProperty(property) {
-  (worldScope === "map" ? habitatSheet() : worldSheet()).properties.push(property);
-  worldChanged();
-  renderWorld(true);
-  const input = worldProperties.querySelector(`.world-property[data-key="${CSS.escape(property.key)}"] input`);
-  if (input) input.focus();
-}
-
-worldAdd.addEventListener("change", () => {
-  const key = worldAdd.value;
-  worldAdd.value = "";
-  if (!key) return;
-  if (key !== OTHER_PROPERTY) {
-    addWorldProperty({ key, value: "" });
-    return;
-  }
-  askName({ title: t("newPropertyTitle"), label: t("propertyName"), value: "", button: t("add") }, (label) =>
-    addWorldProperty({ key: `custom-${createId()}`, label, value: "" }),
-  );
-});
-
 
 // ---------- World hints ----------
 
-// Plain-language hints when the open map's conditions (its own values, else the world's) are far
-// from what life on Earth copes with, or do not fit the organisms on the map. They show under the
-// World section and in Worldbuilding checks. Thresholds and their sources: README, "World hints".
+// Plain-language hints when the open map's conditions are far from what life on Earth copes with,
+// or do not fit its organisms. Each hint shows in the section its value came from (World or
+// Ecosystem map), can be ignored there, and is listed in Worldbuilding checks. An ignored hint
+// comes back when its value changes. Thresholds and their sources: README, "World hints".
 const PLANET_WIDE = ["gravity", "dayLength", "yearLength", "axialTilt"];
 const LIGHTLESS = /\b(none|no light|dark|darkness|lightless|pitch[- ]black)\b|tidak ada|tanpa cahaya|gelap/i;
 const OTHER_ENERGY = /chemo|kemo|vent|mineral|geotherm|sulf|belerang|methan|metana|radio|hydrogen|hidrogen/i;
-const worldHintList = document.querySelector("#world-hints");
 
-// Numbers in a typed value, in order. "0,8" is 0.8; with thousands, "40,000" and "40.000" are 40000.
+// Numbers in a typed value, in order. "0,8" is 0.8; with thousands, "40,000" and "40.000" are 40000
+// (but "0.006" stays 0.006).
 // A dash between numbers ("10-30 °C") is a range, not a minus sign.
 function numbersIn(text, { thousands = false } = {}) {
-  const pattern = thousands ? /(^|[^\d.,])([-−]?)(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)/g : /(^|[^\d.,])([-−]?)(\d+(?:[.,]\d+)?)/g;
+  const pattern = thousands ? /(^|[^\d.,])([-−]?)([1-9]\d{0,2}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)/g : /(^|[^\d.,])([-−]?)(\d+(?:[.,]\d+)?)/g;
   const values = [];
   for (const match of String(text || "").matchAll(pattern)) {
-    const digits = thousands && /[.,]\d{3}$/.test(match[3]) && /^\d{1,3}([.,]\d{3})+$/.test(match[3]) ? match[3].replace(/[.,]/g, "") : match[3].replace(",", ".");
-    const negative = match[2] && !/\d\s*$/.test(match[1]);
-    values.push((negative ? -1 : 1) * Number(digits));
+    const digits = thousands && /^[1-9]\d{0,2}([.,]\d{3})+$/.test(match[3]) ? match[3].replace(/[.,]/g, "") : match[3].replace(",", ".");
+    values.push((match[2] ? -1 : 1) * Number(digits));
   }
   return values.filter((value) => Number.isFinite(value));
 }
@@ -1924,61 +1917,121 @@ function temperaturesC(text) {
   return values;
 }
 
-// The open map's conditions: its own values, else the world's.
-function effectiveConditions() {
-  const values = {};
-  [...worldSheet().properties, ...habitatSheet().properties].forEach((property) => {
-    if (property.value.trim()) values[property.key] = property.value.trim();
-  });
-  return values;
+function gravityG(text) {
+  const [value] = numbersIn(text);
+  if (value === undefined) return null;
+  return /m\s*\/\s*s/i.test(text) ? value / 9.80665 : value;
 }
 
+function pressureAtm(text) {
+  const [value] = numbersIn(text, { thousands: true });
+  if (value === undefined) return null;
+  const unit = String(text).toLowerCase();
+  if (/kpa/.test(unit)) return value / 101.325;
+  if (/hpa|mbar|\bmb\b/.test(unit)) return value / 1013.25;
+  if (/\bbar\b/.test(unit)) return value * 0.986923;
+  if (/psi/.test(unit)) return value / 14.696;
+  if (/mm\s*hg|torr/.test(unit)) return value / 760;
+  if (/\bpa\b/.test(unit)) return value / 101325;
+  return value;
+}
+
+function hoursOf(text) {
+  const [value] = numbersIn(text);
+  if (value === undefined) return null;
+  if (/\b(days?|hari)\b/i.test(text)) return value * 24;
+  if (/\bmin/i.test(text)) return value / 60;
+  return value;
+}
+
+// Tilt as 0–90°: 177° (Venus, spinning backwards) counts as 3°.
+function degreesOf(text) {
+  const [value] = numbersIn(text);
+  if (value === undefined) return null;
+  const tilt = Math.abs(value) % 180;
+  return tilt > 90 ? 180 - tilt : tilt;
+}
+
+// The open map's conditions: the ecosystem's values, else the world's, and where each came from.
+function mapConditions() {
+  const values = {};
+  const from = {};
+  worldSheet().properties.forEach((property) => {
+    if (!property.value.trim()) return;
+    values[property.key] = property.value.trim();
+    from[property.key] = "world";
+  });
+  habitatSheet().properties.forEach((property) => {
+    if (!property.value.trim()) return;
+    values[property.key] = property.value.trim();
+    from[property.key] = "ecosystem";
+  });
+  return { values, from };
+}
+
+// [{ id, text, scope }]; id includes the value, so an ignored hint returns when the value changes.
 function worldHints() {
   const world = worldSheet();
   const habitat = habitatSheet();
   const filled = (sheet) => sheet.description.trim() || sheet.properties.some((property) => property.value.trim());
-  if (!filled(world) && !filled(habitat)) return [t("hintWorldEmpty")];
-  const values = effectiveConditions();
+  if (!filled(world) && !filled(habitat)) return [{ id: "worldEmpty", text: t("hintWorldEmpty"), scope: "world" }];
+  const { values, from } = mapConditions();
   const hints = [];
+  const hint = (type, key, extra = {}) =>
+    hints.push({ id: `${type}:${values[key] || ""}`, text: t(type, { value: values[key], ...extra }), scope: extra.scope || from[key] || "world" });
 
   const oxygen = oxygenPercent(values.oxygen);
-  if (oxygen !== null && oxygen < 16) hints.push(t("hintOxygenLow", { value: values.oxygen }));
-  if (oxygen !== null && oxygen > 25) hints.push(t("hintOxygenHigh", { value: values.oxygen }));
+  if (oxygen !== null && oxygen < 16) hint("hintOxygenLow", "oxygen");
+  if (oxygen !== null && oxygen > 25) hint("hintOxygenHigh", "oxygen");
 
   const carbonDioxide = carbonDioxidePpm(values.carbonDioxide);
-  if (carbonDioxide !== null && carbonDioxide >= 40000) hints.push(t("hintCarbonDioxide", { value: values.carbonDioxide }));
+  if (carbonDioxide !== null && carbonDioxide >= 40000) hint("hintCarbonDioxide", "carbonDioxide");
+
+  const pressure = pressureAtm(values.pressure);
+  if (pressure !== null && pressure < 0.062) hint("hintPressureLow", "pressure");
+
+  const gravity = gravityG(values.gravity);
+  if (gravity !== null && gravity > 1.5) hint("hintGravityHigh", "gravity");
+  if (gravity !== null && gravity > 0 && gravity <= 0.4) hint("hintGravityLow", "gravity");
+
+  const day = hoursOf(values.dayLength);
+  if (day !== null && day > 72) hint("hintDayLong", "dayLength");
+
+  const tilt = degreesOf(values.axialTilt);
+  if (tilt !== null && tilt < 5) hint("hintTiltLow", "axialTilt");
+  if (tilt !== null && tilt > 54) hint("hintTiltHigh", "axialTilt");
 
   const temperatures = temperaturesC(values.temperature);
   if (temperatures.length) {
     const average = temperatures.reduce((sum, value) => sum + value, 0) / temperatures.length;
-    if (average > 50) hints.push(t("hintHot", { value: values.temperature }));
-    if (Math.max(...temperatures) < 0) hints.push(t("hintFrozen", { value: values.temperature }));
+    if (average > 50) hint("hintHot", "temperature");
+    if (Math.max(...temperatures) < 0) hint("hintFrozen", "temperature");
   }
 
   const [dissolved] = /%/.test(values.dissolvedOxygen || "") ? [] : numbersIn(values.dissolvedOxygen);
   const animals = state.organisms.filter((organism) => !["producer", "decomposer"].includes(organism.role));
-  if (dissolved !== undefined && dissolved < 2 && animals.length) hints.push(t("hintHypoxic", { value: values.dissolvedOxygen }));
+  if (dissolved !== undefined && dissolved < 2 && animals.length) hint("hintHypoxic", "dissolvedOxygen");
 
-  if (values.light && LIGHTLESS.test(values.light)) {
+  if (values.light && LIGHTLESS.test(values.light) && !OTHER_ENERGY.test(values.energySource || "")) {
     const producers = state.organisms.filter((organism) => organism.role === "producer" && !OTHER_ENERGY.test(`${organism.name} ${organism.notes}`));
-    if (producers.length) hints.push(t("hintLightless", { names: producers.map((organism) => organism.name).join(", ") }));
+    if (producers.length) hint("hintLightless", "light", { names: producers.map((organism) => organism.name).join(", ") });
   }
 
   PLANET_WIDE.forEach((key) => {
     const own = habitat.properties.find((property) => property.key === key);
     const shared = world.properties.find((property) => property.key === key);
     if (own && shared && own.value.trim() && shared.value.trim() && own.value.trim() !== shared.value.trim()) {
-      hints.push(t("hintPlanetWide", { name: propertyName(own) }));
+      hints.push({ id: `hintPlanetWide:${key}:${own.value.trim()}`, text: t("hintPlanetWide", { name: propertyName(own) }), scope: "ecosystem" });
     }
   });
   return hints;
 }
 
-function renderWorldHints() {
-  const hints = activeProject() && activeMap() ? worldHints() : [];
-  worldHintList.innerHTML = hints.map((hint) => `<li>${escapeHtml(hint)}</li>`).join("");
-  worldHintList.hidden = !hints.length;
-  return hints;
+// Hints not ignored, for Worldbuilding checks.
+function visibleWorldHints() {
+  if (!activeProject() || !activeMap()) return [];
+  const ignored = { world: worldSheet().ignoredHints, ecosystem: habitatSheet().ignoredHints };
+  return worldHints().filter((hint) => !ignored[hint.scope].includes(hint.id));
 }
 
 // ---------- Maps ----------
@@ -2317,6 +2370,12 @@ function setBusy(form, busy) {
 // ---------- Keyboard and window ----------
 
 viewport.addEventListener("pointerdown", startPan);
+// The browser's own drag and drop (of a selection or an image) never runs on the board: moving
+// and panning are done above, and a native drag showed ghost copies and a "not allowed" cursor.
+viewport.addEventListener("dragstart", (event) => {
+  const element = event.target.nodeType === Node.ELEMENT_NODE ? event.target : event.target.parentElement;
+  if (!element || !element.closest(".float-panel")) event.preventDefault();
+});
 // Older browsers without overflow: clip can still scroll the canvas box (for example to show a
 // focused field); the map is moved with the view instead, so undo any such scroll.
 viewport.addEventListener("scroll", () => {

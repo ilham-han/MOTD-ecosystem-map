@@ -20,7 +20,7 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 
 - Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
-- Describe what each world is like (oxygen, gravity, temperature, light, terrain…) in the **World** section, with Earth values for comparison, and what is different in each map.
+- Describe the whole world (oxygen, gravity, day length, climate…) in the **World** section, with Earth values for comparison, and each map's own ecosystem (habitat type, energy source, light, water…) in the **Ecosystem map** section. Hints point out conditions that life as we know it would struggle with; each can be ignored.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
 - Drag organisms around the map to arrange your ecosystem (they snap into line with each other), or let **Tidy map** line them up by role with fewer crossing lines.
@@ -28,7 +28,7 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 - Add creature images. They are shrunk to at most 1024 px (WebP) before saving, so storage and sync stay small.
 - Start a new project from a template, or add a template's maps to the open project with **Template** (for now: *The World of Ant*). More templates can be added in `templates.js`.
 - Get deleted projects, maps and organisms back from the **Trash** for 30 days.
-- Fold each sidebar section open or closed, and hide either sidebar to work on the canvas alone.
+- Open the sidebar section you need (they all start closed), and hide either sidebar to work on the canvas alone.
 - Export a project (all its maps) as JSON and import it again later, or import a single map into the current project.
 - Optional cloud sync between your devices, see `SYNC_SETUP.md`.
 
@@ -98,20 +98,25 @@ on one site address. Use **Export project** to back up or move a world.
 Data from earlier versions is moved over on first load: each old project becomes a project with one
 "Main map", and a map from the single-map version becomes the project "My first world".
 
-## World
+## World and ecosystem
 
-The **World** section of the menu describes the open project's world and the open map:
+Two sheets describe where the organisms live. Both have a description and properties: **+ Add
+property** offers suggestions, or **Other** for a property with your own name; × removes one.
 
-- **Whole world**: a description and properties that hold everywhere in the project, for example
-  oxygen, gravity, day length or light source. **+ Add property** offers 16 suggestions, or
-  **Other** for a property with your own name. Each suggestion shows the Earth value in grey for
-  comparison. × removes a property.
-- **Map: <name>**: what is different in the open map. Every world property is listed; an empty
-  field (dashed, the world value in grey) uses the world value, and typing a value overrides it for
-  this map only. **↺** goes back to the world value. Properties only this map has can be added too.
+- **World** (its own menu section) is global: what the open project's world is like everywhere,
+  the same for all its maps. Suggestions: oxygen, carbon dioxide, air pressure, gravity,
+  temperature, day length, year length, axial tilt, light source, water cover, salinity, humidity,
+  terrain, climate and soil. Each shows the Earth value in grey for comparison.
+- **About this ecosystem** (at the top of the **Ecosystem map** section) is the open map's own
+  place: habitat type, location, energy source (the base of the food web), light, temperature,
+  humidity, water, dissolved oxygen, salinity, terrain, soil, depth or altitude, size and climate.
+  An empty field shows the World value in grey, else an example. Where both sheets have the same
+  property (temperature, light…), the ecosystem's value counts for that map.
 
 Everything is saved as you type, synced like the rest, copied by **Duplicate** and kept in exported
-files. The Earth values come from:
+files (`world` on the project, `habitat` on each map). Maps made with the earlier "This map" view of
+the World section keep their values; they now show under **Ecosystem map**. The Earth values come
+from:
 
 | Property | Earth value | Source |
 | --- | --- | --- |
@@ -122,27 +127,41 @@ files. The Earth values come from:
 | Salinity | about 35 g/kg in the oceans | [NOAA JetStream: sea water](https://www.noaa.gov/jetstream/ocean/sea-water) |
 | Dissolved oxygen | depends on temperature: cold water holds more | [USGS: temperature affects dissolved oxygen](https://www.usgs.gov/media/images/temperature-affects-dissolved-oxygen-concentrations) |
 
-To change a suggestion, edit `WORLD_PRESETS` in `app.js` and its `prop_…` / `earth_…` texts in
-`i18n.js`.
+To change the suggestions, edit `WORLD_PRESETS` / `ECOSYSTEM_PRESETS` in `app.js` and their
+`prop_…`, `earth_…` and `ex_…` texts in `i18n.js`. Keep a key in `PRESET_KEYS` even when you take it
+off both lists, or values already saved under it are dropped.
 
-### World hints
+### Hints
 
-Under the World section, and in **Worldbuilding checks** with a **World** tag, the app gives hints
-when the open map's conditions (its own value, else the world's) are far from what life on Earth
-copes with, or do not fit its organisms. They are hints, not rules: a speculative world may break
-them on purpose, but then it is worth saying how. Numbers are read from what you type
-("30%", "0,8 g", "10–30 °C", "140 °F", "40.000 ppm"); text the app cannot read gives no hint.
+Under World and Ecosystem map, and in **Worldbuilding checks** with a **World** or **Ecosystem**
+tag, the app gives hints when the open map's conditions (the ecosystem's value, else the world's)
+are far from what life on Earth copes with, or do not fit its organisms. A hint shows in the
+section its value comes from. They are hints, not rules: a speculative world may break them on
+purpose, but then it is worth saying how.
+
+- **Ignore** hides a hint in that section and in the checks window. It is saved with the world or
+  the map, so it stays hidden on other devices too. Changing the value brings the hint back.
+- **Show ignored hints (N)** brings the ignored ones back.
+
+Numbers are read from what you type ("30%", "0,8 g", "10–30 °C", "140 °F", "40.000 ppm", "6 kPa",
+"14 days", "177°"); text the app cannot read gives no hint.
 
 | Hint when | Why | Source |
 | --- | --- | --- |
 | Oxygen below 16% | Plant material hardly ignites; fire is greatly suppressed below about 18.5% and needs at least about 15% | [Belcher & McElwain's ignition experiments (summary on PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC3012516), [Vitali et al. 2022, Nature Communications](https://www.nature.com/articles/s41467-022-35081-z) |
 | Oxygen above 25% | Fires start more easily; the upper limit for forests is uncertain, between 25 and 35% or higher | [Vitali et al. 2022](https://www.nature.com/articles/s41467-022-35081-z) |
 | CO₂ from 4% (40,000 ppm) | Immediately dangerous to life or health for humans (NIOSH IDLH) | [NIOSH IDLH: carbon dioxide](https://www.cdc.gov/niosh/idlh/124389.html) |
+| Air pressure below 0.062 atm (6.3 kPa; read from atm, kPa, hPa, mbar, bar, psi, mmHg, Pa) | The Armstrong limit: water boils at 37 °C, body temperature | [Armstrong limit](https://en.wikipedia.org/wiki/Armstrong_limit) |
+| Gravity above 1.5 g (read from g or m/s²) | Climate-model study: plants grow shorter on heavier planets; by the square-cube law bones must thicken faster than the body grows | [Planetary mass, vegetation height and climate, Int. J. Astrobiology](https://www.cambridge.org/core/journals/international-journal-of-astrobiology/article/planetary-mass-vegetation-height-and-climate/74030A58F13A40F31F7D00DCFD12B5AF), [Galileo's scaling argument (UVa lecture)](https://galileoandeinstein.phys.virginia.edu/lectures/scaling.html) |
+| Gravity at or below 0.4 g | Mars (0.38 g) lost most of its atmosphere to space; the solar wind stripped it, without a global magnetic field to shield it | [NASA Mars Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html), [NASA: MAVEN on Mars' lost atmosphere](https://www.nasa.gov/press-release/nasas-maven-reveals-most-of-mars-atmosphere-was-lost-to-space) |
+| Day length above 72 hours (read from hours or days) | Long days and nights give large temperature swings; the Moon goes from about 127 °C to −173 °C. The 72-hour threshold is this app's choice, not a scientific limit | [CSIRO: Moon facts](https://www.csiro.au/en/news/all/articles/2026/moon-facts) |
+| Axial tilt below 5° (177° counts as 3°) | Seasons come from axial tilt; with almost none, climate depends on latitude alone | [NASA Space Place: what causes the seasons?](https://spaceplace.nasa.gov/seasons/) |
+| Axial tilt above 54° | The poles receive more sunlight over a year than the equator; models give ice belts at the equator instead of polar caps | [Ferreira et al. 2014, Icarus (MIT)](https://pog.mit.edu/src/ferreira_climate_high_obliquity_2014.pdf), [Rose et al. 2017, ApJ](https://doi.org/10.3847/1538-4357/AA8306) |
 | Temperature averaging above 50 °C | Long treated as the upper limit for animals (the Pompeii worm dies at 50–55 °C); microbes grow up to 122 °C | [Ravaux et al. 2013, PLOS ONE](https://pmc.ncbi.nlm.nih.gov/articles/PMC3667023) |
 | Temperature always below 0 °C | Fresh water freezes at 0 °C | |
 | Dissolved oxygen below 2 mg/L (with animals on the map) | NOAA's threshold for hypoxia ("dead zone"), too little oxygen for most aquatic life | [NOAA: what is a dead zone?](https://oceanservice.noaa.gov/facts/deadzone.html), [NOAA AOML: hypoxia](https://www.aoml.noaa.gov/ocd/ocdweb/ESR_GOMIEA/hypoxia.html) |
-| No light, and a producer whose name or notes name no other energy source (chemosynthesis, vents, minerals, sulfur…) | Food webs without light run on chemosynthesis, as at hydrothermal vents | [NOAA Ocean Exploration: chemosynthesis](https://oceanexplorer.noaa.gov/edu/materials/chemosynthesis-fact-sheet.pdf) |
-| A map's gravity, day length, year length or axial tilt differs from the world's | These are the same everywhere on one planet | |
+| No light, no other energy source under Energy source, and a producer whose name or notes name none either (chemosynthesis, vents, minerals, sulfur…) | Food webs without light run on chemosynthesis, as at hydrothermal vents | [NOAA Ocean Exploration: chemosynthesis](https://oceanexplorer.noaa.gov/edu/materials/chemosynthesis-fact-sheet.pdf) |
+| A map's gravity, day length, year length or axial tilt differs from the world's (older maps only) | These are the same everywhere on one planet | |
 | Nothing filled in yet | A reminder that the World section exists | |
 
 The checks are in `worldHints()` in `app.js`; the texts are the `hint…` keys in `i18n.js`.
@@ -150,9 +169,10 @@ The checks are in `worldHints()` in `app.js`; the texts are the `hint…` keys i
 ## Layout
 
 - The menu on the left has five sections (Projects, World, Ecosystem map, Add organism, Add relationship);
-  each folds open or closed when you click its title. The app remembers which sections are open.
+  each folds open or closed when you click its title. All start closed when the app opens.
 - **« Hide menu** hides the menu so the canvas fills the screen; **» Menu** on the canvas brings it back.
-- **Moving and panning** never mix: pressing on an organism and dragging moves only that
+- **Moving and panning** never mix (and text on the map cannot be selected, so a move never drags a
+  copy of it): pressing on an organism and dragging moves only that
   organism; pressing on the empty map and dragging only pans (the middle mouse button pans too).
   Nothing happens until the pointer has moved a few pixels, so a click stays a click. While you
   move an organism it snaps into line with others (same column, or the same top, middle or bottom)
@@ -178,7 +198,7 @@ The checks are in `worldHints()` in `app.js`; the texts are the `hint…` keys i
 
 Templates live in `templates.js`. Copy the `ant-world` block, give it a new `id`, and write the name,
 description, map names, organism names and notes in English (`en`) and Indonesian (`id`). A template
-can also fill in the **World** section (`world` for the project, `habitat` per map). The comment
+can also fill in **World** (`world`, for the project) and **About this ecosystem** (`habitat`, per map). The comment
 at the top of the file lists the allowed roles, relationship types and world properties. The new template shows up in
 the **Template** list straight away.
 

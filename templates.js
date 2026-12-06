@@ -13,10 +13,12 @@
  *   - links:       source and target are organism keys; type is one of eats, pollinates, hosts,
  *                  infects, "competes with", protects
  *   - world (optional, for the project) and habitat (optional, per map): { description, properties }
- *                  where each property is { key, value } and key is one of the presets in app.js
- *                  (oxygen, carbonDioxide, pressure, gravity, temperature, dayLength, yearLength,
- *                  axialTilt, light, waterCover, salinity, dissolvedOxygen, humidity, terrain,
- *                  climate, soil). Texts are { en, id } like everything else.
+ *                  where each property is { key, value } and key is one of WORLD_PRESETS (world) or ECOSYSTEM_PRESETS (habitat) in app.js
+ *                  (world: oxygen, carbonDioxide, pressure, gravity, temperature, dayLength,
+ *                  yearLength, axialTilt, light, waterCover, salinity, humidity, terrain, climate,
+ *                  soil; habitat: habitatType, location, energySource, light, temperature, humidity,
+ *                  water, dissolvedOxygen, salinity, terrain, soil, depthAltitude, size, climate).
+ *                  Texts are { en, id } like everything else.
  */
 const Templates = (() => {
   const TEMPLATES = [

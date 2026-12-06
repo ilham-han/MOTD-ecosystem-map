@@ -703,44 +703,22 @@ button:hover,
   font-size: 13px;
 }
 
-/* ---------- World ---------- */
-.world-panel .panel-body {
+/* ---------- World and ecosystem sheets ---------- */
+.sheet {
   display: grid;
   gap: 10px;
 }
 
-.world-panel .hint {
+.sheet .hint {
   margin: 0;
 }
 
-.world-scope {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border: 1px solid #b7ab96;
-  border-radius: 7px;
-  overflow: hidden;
+.map-panel .sheet {
+  padding-bottom: 12px;
+  border-bottom: 1px solid #d8ccb6;
 }
 
-.world-scope button {
-  min-width: 0;
-  border: 0;
-  border-radius: 0;
-  padding: 8px 10px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.world-scope button + button {
-  border-inline-start: 1px solid #b7ab96;
-}
-
-.world-scope button[aria-selected="true"] {
-  color: #fff;
-  background: var(--accent);
-}
-
-.world-properties {
+.sheet-properties {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -748,44 +726,35 @@ button:hover,
   list-style: none;
 }
 
-.world-property {
+.sheet-property {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px;
   gap: 6px;
   align-items: end;
 }
 
-.world-property input {
+.sheet-property input {
   padding: 8px 10px;
 }
 
-.world-property small {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.world-property small::before {
-  content: "· ";
-}
-
-/* A map value that is not set: the world value shows through, in grey italics in a dashed box. */
-.world-property.inherited input {
-  border-style: dashed;
-  background: transparent;
-}
-
-.world-property.inherited input::placeholder {
+.sheet-property input::placeholder {
   color: var(--muted);
   font-style: italic;
-  font-weight: 600;
 }
 
-.world-property .icon-button {
+.sheet-property .icon-button {
   height: 36px;
 }
 
-.icon-spacer {
-  width: 32px;
+.link-button {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  color: var(--muted);
+  background: none;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 .error-text {
@@ -880,6 +849,18 @@ button:hover,
   overflow: clip;
   cursor: grab;
   touch-action: none;
+  /* No text selection or native drag on the board: those made ghost copies while moving. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.canvas-wrap .float-panel {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.canvas-wrap img {
+  -webkit-user-drag: none;
 }
 
 /* Grabbing cursor only during a real pan or move, not on every press (buttons, windows). */
@@ -1181,9 +1162,9 @@ button:hover,
   background: #e2f0dc;
 }
 
-/* Hints from the World section: in the checks window and under the World section. */
+/* Hints from World and Ecosystem map: in the checks window and under their section. */
 .checks li.world-hint,
-.world-hints li {
+.sheet-hints li {
   color: #4a3a12;
   background: #f7e7b4;
 }
@@ -1199,7 +1180,7 @@ button:hover,
   font-weight: 800;
 }
 
-.world-hints {
+.sheet-hints {
   display: grid;
   gap: 6px;
   margin: 0;
@@ -1207,11 +1188,25 @@ button:hover,
   list-style: none;
 }
 
-.world-hints li {
+.sheet-hints li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
   padding: 8px 10px;
   border-radius: 7px;
   font-size: 12px;
   line-height: 1.35;
+}
+
+.hint-ignore {
+  padding: 2px 8px;
+  border: 1px solid #b99a4a;
+  border-radius: 999px;
+  color: #4a3a12;
+  background: #fff6dc;
+  font-size: 11px;
+  font-weight: 800;
 }
 
 @media (max-width: 1080px) {
