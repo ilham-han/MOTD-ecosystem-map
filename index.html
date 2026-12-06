@@ -59,20 +59,21 @@
         <details class="panel map-panel collapsible" data-section="map" open>
           <summary class="panel-summary"><h2 data-i18n="mapPanel">Ecosystem map</h2></summary>
           <div class="panel-body">
-            <label>
-              <span data-i18n="mapName">Map name</span>
-              <input id="map-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
-            </label>
             <div class="button-row">
+              <button id="rename-map" type="button" data-i18n="renameMap">Rename map</button>
               <button id="duplicate-map" type="button" data-i18n="duplicateMap">Duplicate map</button>
-              <button id="delete-map" class="danger" type="button" data-i18n="deleteMap">Delete map</button>
             </div>
             <div class="button-row">
+              <button id="tidy-map" type="button" data-i18n="tidyMap">Tidy map</button>
               <label class="file-button">
                 <span data-i18n="importMap">Import map</span>
                 <input id="import-map" type="file" accept="application/json,.json" />
               </label>
+            </div>
+            <p class="hint" data-i18n="tidyHint">Tidy map lines organisms up by role, from producers to apex threats, with fewer crossing lines. Undo with the ↶ button or Ctrl+Z.</p>
+            <div class="button-row">
               <button id="clear-world" type="button" data-i18n="clearMap">Clear map</button>
+              <button id="delete-map" class="danger" type="button" data-i18n="deleteMap">Delete map</button>
             </div>
           </div>
         </details>
@@ -175,6 +176,7 @@
             <div id="map-canvas"></div>
           </div>
           <div class="zoom-controls" data-i18n-aria-label="zoomControls" aria-label="Zoom controls">
+            <button id="undo" type="button" data-i18n-aria-label="undo" data-i18n-title="undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled>↶</button>
             <button id="zoom-out" type="button" data-i18n-aria-label="zoomOut" aria-label="Zoom out">-</button>
             <span id="zoom-level">100%</span>
             <button id="zoom-in" type="button" data-i18n-aria-label="zoomIn" aria-label="Zoom in">+</button>
@@ -302,14 +304,14 @@
     </dialog>
 
     <dialog id="rename-dialog" class="app-dialog" aria-labelledby="rename-title">
-      <h2 id="rename-title" data-i18n="renameProjectTitle">Rename project</h2>
+      <h2 id="rename-title">Rename</h2>
       <form id="rename-form">
         <label>
-          <span data-i18n="projectName">Project name</span>
+          <span id="rename-label">Name</span>
           <input id="rename-input" type="text" dir="auto" maxlength="120" autocomplete="off" required />
         </label>
         <div class="button-row">
-          <button class="primary" type="submit" data-i18n="save">Save</button>
+          <button id="rename-submit" class="primary" type="submit">Save</button>
           <button id="rename-cancel" type="button" data-i18n="cancel">Cancel</button>
         </div>
       </form>

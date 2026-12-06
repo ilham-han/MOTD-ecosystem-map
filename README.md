@@ -22,10 +22,10 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
-- Drag nodes around the map to arrange your ecosystem.
-- Edit selected organisms in the right inspector.
+- Drag nodes around the map to arrange your ecosystem, or let **Tidy map** line them up by role with fewer crossing lines.
+- Click an organism to edit it in its own window.
 - Add creature images. They are shrunk to at most 1024 px (WebP) before saving, so storage and sync stay small.
-- Start a new project from a **Template** (for now: *The World of Ant*). More templates can be added in `templates.js`.
+- Start a new project from a template, or add a template's maps to the open project with **Template** (for now: *The World of Ant*). More templates can be added in `templates.js`.
 - Get deleted projects, maps and organisms back from the **Trash** for 30 days.
 - Fold each sidebar section open or closed, and hide either sidebar to work on the canvas alone.
 - Export a project (all its maps) as JSON and import it again later, or import a single map into the current project.
@@ -73,9 +73,21 @@ One **project** is one worldbuilding world. A project holds one or more **ecosys
 - **Export project** downloads all maps of the project as one JSON file (images included).
   **Import project** turns such a file into a new project. Files from earlier versions also work.
 
-**Map tabs** (above the canvas) switch between the maps of the open project; **+ New map** adds one.
-The **Ecosystem map** panel renames, duplicates or deletes (to the trash) the open map, imports a map file into the
-project, or clears the map (its organisms go to the trash). **Delete** in the organism window also moves it to the trash. Undo (`Ctrl+Z` / `Cmd+Z`) works per map, while that map stays open.
+**Map tabs** (above the canvas) switch between the maps of the open project; **+ New map** asks for a
+name and adds one. Double-click a tab to rename that map.
+The **Ecosystem map** panel:
+
+- **Rename map** opens a dialog, like **Rename** for a project: nothing changes until you press **Save**.
+- **Duplicate map**, **Import map** (a map file into the open project), **Clear map** (its organisms go
+  to the trash) and **Delete map** (to the trash). **Delete** in the organism window also moves it to the trash.
+- **Tidy map** puts every organism in a column for its role, in the same order as new organisms are
+  placed (producers on the left, apex threats on the right; roles with no organisms take no space).
+  Inside a column, organisms linked to each other are kept at similar heights, and a short search
+  shifts columns and swaps neighbours so that fewer lines cross and no line runs hidden behind a card,
+  where it can. On a map you drag by hand it is a starting point: tidy, then fine-tune.
+
+Undo (the **↶** button next to the zoom buttons, or `Ctrl+Z` / `Cmd+Z`) works per map, while that map
+stays open. The button is there for phones and tablets, which have no `Ctrl+Z`.
 
 Everything is saved automatically in this browser with IndexedDB (falling back to `localStorage`,
 about 5 MB, where IndexedDB is unavailable). Without cloud sync, saved projects belong to one browser

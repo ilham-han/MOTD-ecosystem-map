@@ -49,6 +49,10 @@ const I18N = (() => {
       viewChecks: "Worldbuilding checks",
       renameProject: "Rename",
       renameProjectTitle: "Rename project",
+      renameMap: "Rename map",
+      tidyMap: "Tidy map",
+      tidyHint: "Tidy map lines organisms up by role, from producers to apex threats, with fewer crossing lines. Undo with the ↶ button or Ctrl+Z.",
+      undo: "Undo (Ctrl+Z)",
       startWith: "Start with",
       startEmpty: "Empty",
       startEmptyDescription: "One empty map.",
@@ -195,6 +199,10 @@ const I18N = (() => {
       viewChecks: "Pemeriksaan worldbuilding",
       renameProject: "Ganti nama",
       renameProjectTitle: "Ganti nama proyek",
+      renameMap: "Ganti nama peta",
+      tidyMap: "Rapikan peta",
+      tidyHint: "Rapikan peta menyusun organisme per peran, dari produsen sampai predator puncak, dengan garis yang lebih sedikit bersilangan. Batalkan dengan tombol ↶ atau Ctrl+Z.",
+      undo: "Urungkan (Ctrl+Z)",
       startWith: "Mulai dengan",
       startEmpty: "Kosong",
       startEmptyDescription: "Satu peta kosong.",
@@ -437,6 +445,9 @@ const I18N = (() => {
     });
     root.querySelectorAll("[data-i18n-aria-label]").forEach((element) => {
       element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel));
+    });
+    root.querySelectorAll("[data-i18n-title]").forEach((element) => {
+      element.setAttribute("title", t(element.dataset.i18nTitle));
     });
   }
 

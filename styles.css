@@ -917,8 +917,9 @@ button:hover,
   display: flex;
   flex-wrap: wrap;
   gap: 9px;
-  /* leave room for the zoom controls on the other side */
-  max-width: calc(100% - 420px);
+  /* leave room for the zoom controls on the other side (app.js measures them: their width
+     depends on the language) */
+  max-width: calc(100% - var(--zoom-reserve, 480px));
   padding: 12px;
   border: 1px solid rgba(247, 240, 221, 0.18);
   border-radius: 8px;
@@ -926,6 +927,11 @@ button:hover,
   background: rgba(10, 16, 11, 0.62);
   backdrop-filter: blur(8px);
   font-size: 12px;
+}
+
+.canvas-wrap.legend-raised .legend {
+  bottom: calc(22px + var(--zoom-height, 60px) + 10px);
+  max-width: calc(100% - 44px);
 }
 
 .zoom-controls {
@@ -948,6 +954,16 @@ button:hover,
   color: #f7f0dd;
   border-color: rgba(247, 240, 221, 0.24);
   background: rgba(247, 240, 221, 0.08);
+}
+
+.zoom-controls #undo {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.zoom-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .zoom-controls span {
@@ -1065,7 +1081,8 @@ button:hover,
     overflow-x: hidden;
   }
 
-  .legend {
+  .legend,
+  .canvas-wrap.legend-raised .legend {
     inset-inline-start: 12px;
     bottom: 12px;
     max-width: calc(100% - 24px);
@@ -1168,6 +1185,17 @@ button:hover,
     inset-inline-end: 12px;
     top: 12px;
     bottom: auto;
+    gap: 5px;
+    padding: 7px;
+  }
+
+  .zoom-controls button {
+    min-width: 36px;
+    padding-inline: 9px;
+  }
+
+  .zoom-controls span {
+    min-width: 40px;
   }
 
   .edge-toggle {

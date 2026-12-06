@@ -81,7 +81,6 @@ const projectList = document.querySelector("#project-list");
 const projectCrumb = document.querySelector("#project-crumb");
 const mapTitle = document.querySelector("#map-title");
 const mapTabs = document.querySelector("#map-tabs");
-const mapNameInput = document.querySelector("#map-name");
 
 // ---------- Records and saving ----------
 
@@ -182,7 +181,15 @@ function pushUndo() {
   undoStack.push(JSON.stringify(state));
   if (undoStack.length > 80) undoStack.shift();
   contentChanged = true;
+  updateUndoButton();
 }
+
+// The on-screen undo button, for phones and tablets (no Ctrl+Z there).
+const undoButton = document.querySelector("#undo");
+function updateUndoButton() {
+  undoButton.disabled = !undoStack.length;
+}
+undoButton.addEventListener("click", () => undo());
 
 function undo() {
   const previous = undoStack.pop();
@@ -196,6 +203,7 @@ function undo() {
 // ---------- Rendering ----------
 
 function render() {
+  updateUndoButton();
   renderNodes();
   renderLines();
   renderSelects();
@@ -405,7 +413,6 @@ function renderMapTabs() {
     .join("");
   mapTabs.innerHTML = `${tabs}<button type="button" class="map-tab map-tab-new" id="new-map">+ ${escapeHtml(t("newMap"))}</button>`;
   if (!map) return;
-  if (document.activeElement !== mapNameInput) mapNameInput.value = map.name;
   mapTitle.textContent = displayName(map.name, "mainMapName");
   document.title = `${displayName(map.name, "mainMapName")} · ${displayName(project.name, "untitledProject")} · MOTD Ecosystem Map`;
 }
@@ -552,6 +559,179 @@ function freeSpot(role, withImage) {
     y: clamp(center.y - height / 2, 0, CANVAS_HEIGHT - height),
   };
 }
+
+// Tidy map: one column per role, in the same order as new organisms are placed (empty roles take
+// no space). Inside a column, organisms are ordered by the average height of the organisms they
+// are linked to, a few rounds back and forth (the "barycenter" method for layered drawings).
+// Lines are straight, so a line between columns that are not next to each other can run behind
+// the cards in between. A short search then shifts columns up or down and swaps neighbours in a
+// column whenever that hides fewer lines behind cards and crosses fewer lines.
+// A very full column continues in a second column next to it.
+const TIDY_COLUMN_GAP = 440;
+const TIDY_SUBCOLUMN_GAP = 210;
+const TIDY_ROW_GAP = 34;
+const TIDY_TOP = 160;
+const TIDY_SHIFTS = [0, -70, 70, -140, 140, -210, 210, -280, 280];
+const TIDY_TIME_MS = 400;
+
+function tidyLayout(organisms, links) {
+  const byId = new Map(organisms.map((item) => [item.id, item]));
+  const lines = links.filter((link) => link.source !== link.target && byId.has(link.source) && byId.has(link.target));
+  const neighbours = new Map(organisms.map((item) => [item.id, []]));
+  lines.forEach((link) => {
+    neighbours.get(link.source).push(link.target);
+    neighbours.get(link.target).push(link.source);
+  });
+  const columns = Object.keys(ROLE_COLUMNS)
+    .map((role) => organisms.filter((item) => item.role === role).sort((a, b) => a.y - b.y || a.x - b.x))
+    .filter((column) => column.length);
+  const rank = new Map();
+  const updateRank = () =>
+    columns.forEach((column) => column.forEach((item, index) => rank.set(item.id, column.length > 1 ? index / (column.length - 1) : 0.5)));
+  updateRank();
+  const reorder = (column) => {
+    const score = new Map(
+      column.map((item) => {
+        const others = neighbours.get(item.id).filter((id) => byId.get(id).role !== item.role);
+        return [item.id, others.length ? others.reduce((sum, id) => sum + rank.get(id), 0) / others.length : rank.get(item.id)];
+      }),
+    );
+    column.sort((a, b) => score.get(a.id) - score.get(b.id));
+    updateRank();
+  };
+  for (let round = 0; round < 4; round += 1) {
+    columns.forEach(reorder);
+    [...columns].reverse().forEach(reorder);
+  }
+
+  const maxHeight = CANVAS_HEIGHT - TIDY_TOP - 40;
+  const partHeight = (part) => part.reduce((sum, item) => sum + nodeHeight(item) + TIDY_ROW_GAP, -TIDY_ROW_GAP);
+  const shifts = columns.map(() => 0);
+  const build = () => {
+    // Heights: a column that would not fit continues in a sub-column beside it.
+    const placed = columns.map((column) => {
+      const parts = [[]];
+      let used = 0;
+      column.forEach((item) => {
+        const height = nodeHeight(item) + TIDY_ROW_GAP;
+        if (used + height > maxHeight && parts.at(-1).length) {
+          parts.push([]);
+          used = 0;
+        }
+        parts.at(-1).push(item);
+        used += height;
+      });
+      return parts;
+    });
+    const tallest = Math.max(...placed.flat().map(partHeight));
+    const positions = new Map();
+    let x = 160;
+    placed.forEach((parts, columnIndex) => {
+      parts.forEach((part, partIndex) => {
+        let y = TIDY_TOP + (tallest - partHeight(part)) / 2 + shifts[columnIndex];
+        part.forEach((item) => {
+          positions.set(item.id, {
+            x: clamp(x + partIndex * TIDY_SUBCOLUMN_GAP, 0, CANVAS_WIDTH - NODE_WIDTH),
+            y: clamp(y, 0, CANVAS_HEIGHT - nodeHeight(item)),
+          });
+          y += nodeHeight(item) + TIDY_ROW_GAP;
+        });
+      });
+      x += TIDY_COLUMN_GAP + (parts.length - 1) * TIDY_SUBCOLUMN_GAP;
+    });
+    return positions;
+  };
+  const cost = (positions) => {
+    const rects = organisms.map((item) => ({ id: item.id, ...positions.get(item.id), h: nodeHeight(item) }));
+    const centre = (id) => {
+      const p = positions.get(id);
+      return [p.x + NODE_WIDTH / 2, p.y + nodeHeight(byId.get(id)) / 2];
+    };
+    const segments = lines.map((link) => [centre(link.source), centre(link.target), link.source, link.target]);
+    let hidden = 0;
+    segments.forEach(([a, b, source, target]) => {
+      rects.forEach((r) => {
+        if (r.id !== source && r.id !== target && segmentHitsBox(a, b, r.x - 8, r.y - 8, r.x + NODE_WIDTH + 8, r.y + r.h + 8)) hidden += 1;
+      });
+    });
+    let crossings = 0;
+    for (let i = 0; i < segments.length; i += 1) {
+      for (let j = i + 1; j < segments.length; j += 1) {
+        const [a, b, s1, t1] = segments[i];
+        const [c, d, s2, t2] = segments[j];
+        if (s1 === s2 || s1 === t2 || t1 === s2 || t1 === t2) continue;
+        if (segmentsCross(a, b, c, d)) crossings += 1;
+      }
+    }
+    return hidden * 1000 + crossings * 10 + shifts.reduce((sum, shift) => sum + Math.abs(shift), 0) / 70;
+  };
+
+  let best = cost(build());
+  const deadline = performance.now() + TIDY_TIME_MS;
+  for (let round = 0; round < 6 && best >= 1 && performance.now() < deadline; round += 1) {
+    const start = best;
+    columns.forEach((column, columnIndex) => {
+      for (let i = 0; i + 1 < column.length && performance.now() < deadline; i += 1) {
+        [column[i], column[i + 1]] = [column[i + 1], column[i]];
+        const score = cost(build());
+        if (score < best) best = score;
+        else [column[i], column[i + 1]] = [column[i + 1], column[i]];
+      }
+      let bestShift = shifts[columnIndex];
+      TIDY_SHIFTS.forEach((shift) => {
+        if (performance.now() >= deadline) return;
+        shifts[columnIndex] = shift;
+        const score = cost(build());
+        if (score < best) {
+          best = score;
+          bestShift = shift;
+        }
+      });
+      shifts[columnIndex] = bestShift;
+    });
+    if (best >= start) break;
+  }
+  return build();
+}
+
+function segmentsCross(a, b, c, d) {
+  const side = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
+// Liang-Barsky clipping: does the segment a-b pass through the box?
+function segmentHitsBox(a, b, left, top, right, bottom) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  let t0 = 0;
+  let t1 = 1;
+  const checks = [
+    [-dx, a[0] - left],
+    [dx, right - a[0]],
+    [-dy, a[1] - top],
+    [dy, bottom - a[1]],
+  ];
+  for (const [p, q] of checks) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) t0 = Math.max(t0, r);
+      else t1 = Math.min(t1, r);
+      if (t0 > t1) return false;
+    }
+  }
+  return true;
+}
+
+document.querySelector("#tidy-map").addEventListener("click", () => {
+  if (!state.organisms.length) return;
+  pushUndo();
+  const positions = tidyLayout(state.organisms, state.links);
+  state.organisms.forEach((organism) => Object.assign(organism, positions.get(organism.id)));
+  render();
+  fitToContent();
+});
 
 // Pans (without zooming) so the organism is in the middle of the canvas.
 function centerOn(organism) {
@@ -823,30 +1003,62 @@ projectList.addEventListener("click", (event) => {
   openProject(button.dataset.projectId);
 });
 
-// Rename: only on Save, so the list does not change while typing.
+// One small dialog asks for a name: renaming a project or map, and naming a new map. Nothing
+// changes until its button is pressed, so lists and tabs do not change while typing.
 const renameDialog = document.querySelector("#rename-dialog");
 const renameInput = document.querySelector("#rename-input");
+let nameDone = null;
+
+function askName({ title, label, value, button }, done) {
+  document.querySelector("#rename-title").textContent = title;
+  document.querySelector("#rename-label").textContent = label;
+  document.querySelector("#rename-submit").textContent = button;
+  renameInput.value = value;
+  nameDone = done;
+  openDialog(renameDialog);
+  renameInput.select();
+}
+
+document.querySelector("#rename-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = renameInput.value.trim();
+  const done = nameDone;
+  nameDone = null;
+  closeDialog(renameDialog);
+  if (name && done) done(name);
+});
 
 document.querySelector("#rename-project").addEventListener("click", () => {
   const project = activeProject();
   if (!project) return;
-  renameInput.value = project.name;
-  openDialog(renameDialog);
-  renameInput.select();
+  askName({ title: t("renameProjectTitle"), label: t("projectName"), value: project.name, button: t("save") }, (name) => {
+    if (name === project.name) return;
+    project.name = name;
+    markChanged(project);
+    render();
+  });
 });
 
-document.querySelector("#rename-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const project = activeProject();
-  const name = renameInput.value.trim();
+function renameMap(map) {
+  askName({ title: t("renameMap"), label: t("mapName"), value: map.name, button: t("save") }, (name) => {
+    if (name === map.name) return;
+    map.name = name;
+    markChanged(map);
+    const project = records.get(map.projectId);
+    if (project) markChanged(project);
+    render();
+  });
+}
+
+document.querySelector("#rename-map").addEventListener("click", () => {
+  const map = activeMap();
+  if (map) renameMap(map);
+});
+
+document.querySelector("#rename-cancel").addEventListener("click", () => {
+  nameDone = null;
   closeDialog(renameDialog);
-  if (!project || !name || name === project.name) return;
-  project.name = name;
-  markChanged(project);
-  render();
 });
-
-document.querySelector("#rename-cancel").addEventListener("click", () => closeDialog(renameDialog));
 
 // New project: nothing is created until Create. It starts empty or from a template.
 const projectDialog = document.querySelector("#project-dialog");
@@ -945,7 +1157,7 @@ document.querySelector("#template-form").addEventListener("submit", (event) => {
   if (!selected || !project) return;
   const template = Templates.build(selected.value, I18N.getLanguage(), createId);
   closeDialog(templateDialog);
-  const added = template.maps.map((map) => addMap(uniqueName(map.name, mapsOf(project.id)), map.data, false));
+  const added = template.maps.map((map) => addMap(uniqueName(map.name, mapsOf(project.id)), map.data));
   if (added[0]) openMap(added[0].id);
 });
 
@@ -1078,6 +1290,7 @@ function dropTrashedOrganisms(map, drop) {
     state.trash = state.trash.filter((entry) => !drop(entry));
     if (state.trash.length === before) return;
     undoStack = [];
+    updateUndoButton();
     contentChanged = true;
     save();
     return;
@@ -1253,35 +1466,28 @@ function openProject(projectId, mapId) {
 
 mapTabs.addEventListener("click", (event) => {
   if (event.target.closest("#new-map")) {
-    addMap();
+    const project = activeProject();
+    if (!project) return;
+    const suggested = uniqueName(t("newMapName", { count: mapsOf(project.id).length + 1 }), mapsOf(project.id));
+    askName({ title: t("newMap"), label: t("mapName"), value: suggested, button: t("create") }, (name) => addMap(name));
     return;
   }
   const tab = event.target.closest("[data-map-id]");
   if (tab && tab.dataset.mapId !== activeMapId) openMap(tab.dataset.mapId);
 });
 
-mapNameInput.addEventListener("input", () => {
-  const map = activeMap();
-  if (!map) return;
-  map.name = mapNameInput.value;
-  markChanged(map);
-  renderMapTabs();
-});
-
-mapNameInput.addEventListener("change", () => {
-  const map = activeMap();
-  if (!map) return;
-  map.name = mapNameInput.value.trim() || t("mainMapName");
-  mapNameInput.value = map.name;
-  markChanged(map);
-  renderMapTabs();
+// Double-click a tab to rename that map.
+mapTabs.addEventListener("dblclick", (event) => {
+  const tab = event.target.closest("[data-map-id]");
+  const map = tab && records.get(tab.dataset.mapId);
+  if (map) renameMap(map);
 });
 
 document.querySelector("#duplicate-map").addEventListener("click", () => {
   const map = activeMap();
   if (!map) return;
   save();
-  addMap(t("copyName", { name: map.name }), cloneMapData(map.data), false);
+  addMap(t("copyName", { name: map.name }), cloneMapData(map.data));
 });
 
 document.querySelector("#delete-map").addEventListener("click", () => {
@@ -1300,11 +1506,11 @@ document.querySelector("#import-map").addEventListener("change", async (event) =
   if (!parsed || !activeProject()) return;
   for (const map of parsed.maps) {
     const data = await internalizeImages(map.data, map.legacy);
-    addMap(map.name, data, false);
+    addMap(map.name, data);
   }
 });
 
-function addMap(name, data = {}, focusName = true) {
+function addMap(name, data = {}) {
   const project = activeProject();
   if (!project) return null;
   flushSave();
@@ -1312,10 +1518,6 @@ function addMap(name, data = {}, focusName = true) {
   const map = storeRecord(newRecord("map", { projectId: project.id, name: name || t("newMapName", { count }), data: normalizeMapData(data) }));
   markChanged(project);
   openMap(map.id);
-  if (focusName) {
-    mapNameInput.focus();
-    mapNameInput.select();
-  }
   return map;
 }
 
@@ -1628,6 +1830,23 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("resize", applyView);
+
+// Keep the legend clear of the zoom bar, whose width depends on the language. When the canvas is
+// too narrow for both side by side, the legend moves up above the zoom bar.
+const LEGEND_MIN_WIDTH = 360;
+const zoomBar = document.querySelector(".zoom-controls");
+function placeLegend() {
+  const wrap = zoomBar.parentElement;
+  const reserve = zoomBar.offsetWidth + 60;
+  wrap.style.setProperty("--zoom-reserve", `${reserve}px`);
+  wrap.style.setProperty("--zoom-height", `${zoomBar.offsetHeight}px`);
+  wrap.classList.toggle("legend-raised", wrap.clientWidth - reserve < LEGEND_MIN_WIDTH);
+}
+if ("ResizeObserver" in window) {
+  const observer = new ResizeObserver(placeLegend);
+  observer.observe(zoomBar);
+  observer.observe(zoomBar.parentElement);
+}
 // Write pending changes before the tab is hidden or closed.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && saveTimer) flushSave();
