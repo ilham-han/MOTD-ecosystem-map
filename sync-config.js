@@ -8,6 +8,6 @@
  * signed-in user read and write their own rows. Never put the secret / service_role key here.
  */
 window.MOTD_SYNC_CONFIG = {
-  supabaseUrl: "",
-  supabaseKey: "",
+  supabaseUrl: "https://lxbuutghwzlzlctbbngv.supabase.co",
+  supabaseKey: "sb_publishable_-kSRuJUG3amyRmVYXtU2oQ_4HEE44Vx",
 };
