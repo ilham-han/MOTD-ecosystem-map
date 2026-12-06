@@ -6,23 +6,16 @@ const NODE_BASE_HEIGHT = 116;
 const ROLE_KEYS = ["producer", "herbivore", "predator", "parasite", "decomposer", "apex"];
 const { t } = I18N;
 
-// Starter world. Names and notes are taken from the active language when the world is created.
-const SEED_ORGANISMS = [
-  { key: "fungalTower", role: "producer", x: 420, y: 420 },
-  { key: "amberAphid", role: "herbivore", x: 980, y: 780 },
-  { key: "glassAnt", role: "predator", x: 1540, y: 470 },
-  { key: "sporeWasp", role: "parasite", x: 1980, y: 940 },
-  { key: "boneMold", role: "decomposer", x: 1220, y: 1390 },
-  { key: "hollowQueen", role: "apex", x: 2180, y: 350 },
-];
-
-const SEED_LINKS = [
-  { source: "amberAphid", target: "fungalTower", type: "eats" },
-  { source: "glassAnt", target: "amberAphid", type: "eats" },
-  { source: "sporeWasp", target: "amberAphid", type: "infects" },
-  { source: "boneMold", target: "glassAnt", type: "eats" },
-  { source: "hollowQueen", target: "glassAnt", type: "hosts" },
-];
+// Line colour for each relationship type (stored values are English, see i18n.js).
+const RELATION_COLORS = {
+  eats: "#ef5350",
+  infects: "#ff9800",
+  pollinates: "#ffd54f",
+  hosts: "#ba68c8",
+  "competes with": "#4fc3f7",
+  protects: "#81c784",
+};
+const DEFAULT_RELATION_COLOR = "#f1b749";
 
 // Data format of exported files. Files without a version may use percentage coordinates.
 const DATA_VERSION = 3;
@@ -36,6 +29,9 @@ const LEGACY_MIGRATED_KEY = "motd-legacy-migrated";
 const SAVE_DELAY_MS = 400;
 const IMAGE_CLEANUP_AGE_MS = 24 * 60 * 60 * 1000;
 const RECOMPRESS_OVER_CHARS = 300 * 1024;
+const TRASH_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const SECTIONS_KEY = "motd-sections";
+const PANELS_KEY = "motd-panels";
 
 // All projects, maps and images, keyed by id (see storage.js for the record shape).
 const records = new Map();
@@ -102,12 +98,14 @@ function activeMap() {
 }
 
 function liveProjects() {
-  return [...records.values()].filter((record) => record.kind === "project" && !record.deleted).sort((a, b) => b.updatedAt - a.updatedAt);
+  return [...records.values()]
+    .filter((record) => record.kind === "project" && !record.deleted && !record.trashedAt)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 function mapsOf(projectId) {
   return [...records.values()]
-    .filter((record) => record.kind === "map" && !record.deleted && record.projectId === projectId)
+    .filter((record) => record.kind === "map" && !record.deleted && !record.trashedAt && record.projectId === projectId)
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 }
 
@@ -189,6 +187,8 @@ function render() {
   renderToggleLabels();
   renderProjects();
   renderMapTabs();
+  renderTrashButton();
+  renderRelationLegend();
   document.querySelector("#map-summary").textContent = state.organisms.length
     ? t("mapSummary", { organisms: I18N.formatNumber(state.organisms.length), links: I18N.formatNumber(state.links.length) })
     : t("mapIntro");
@@ -220,15 +220,24 @@ function renderNodes() {
   });
 }
 
+function relationColor(type) {
+  return RELATION_COLORS[type] || DEFAULT_RELATION_COLOR;
+}
+
 function renderLines() {
   lines.innerHTML = "";
   lines.setAttribute("viewBox", `0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`);
   const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-  defs.innerHTML = `
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#f1b749"></path>
-    </marker>
-  `;
+  // One arrow head per colour, so each arrow matches its line.
+  const colors = [...new Set([...Object.values(RELATION_COLORS), DEFAULT_RELATION_COLOR])];
+  defs.innerHTML = colors
+    .map(
+      (color, index) => `
+    <marker id="arrow-${index}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="${color}"></path>
+    </marker>`,
+    )
+    .join("");
   lines.appendChild(defs);
 
   state.links.forEach((link) => {
@@ -236,6 +245,7 @@ function renderLines() {
     const target = state.organisms.find((item) => item.id === link.target);
     if (!source || !target) return;
 
+    const color = relationColor(link.type);
     const x1 = source.x + NODE_WIDTH / 2;
     const y1 = source.y + nodeHeight(source) / 2;
     const x2 = target.x + NODE_WIDTH / 2;
@@ -245,24 +255,35 @@ function renderLines() {
     line.setAttribute("y1", y1);
     line.setAttribute("x2", x2);
     line.setAttribute("y2", y2);
-    line.setAttribute("stroke", "#f1b749");
-    line.setAttribute("stroke-width", "2");
-    line.setAttribute("stroke-opacity", "0.78");
-    line.setAttribute("marker-end", "url(#arrow)");
+    line.setAttribute("stroke", color);
+    line.setAttribute("stroke-width", "3");
+    line.setAttribute("stroke-opacity", "0.9");
+    line.setAttribute("marker-end", `url(#arrow-${colors.indexOf(color)})`);
+    line.dataset.type = link.type;
     lines.appendChild(line);
 
     if (labelsVisible) {
       const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
       label.setAttribute("x", (x1 + x2) / 2);
       label.setAttribute("y", (y1 + y2) / 2 - 8);
-      label.setAttribute("fill", "#fffaf0");
-      label.setAttribute("font-size", "12");
+      label.setAttribute("fill", color);
+      label.setAttribute("stroke", "#111711");
+      label.setAttribute("stroke-width", "4");
+      label.setAttribute("paint-order", "stroke");
+      label.setAttribute("font-size", "13");
       label.setAttribute("font-weight", "800");
       label.setAttribute("text-anchor", "middle");
       label.textContent = I18N.relationLabel(link.type);
       lines.appendChild(label);
     }
   });
+}
+
+function renderRelationLegend() {
+  const legend = document.querySelector("#legend-relations");
+  legend.innerHTML = Object.entries(RELATION_COLORS)
+    .map(([type, color]) => `<span><b class="legend-line" style="background:${color}"></b>${escapeHtml(I18N.relationLabel(type))}</span>`)
+    .join("");
 }
 
 function renderSelects() {
@@ -543,29 +564,47 @@ document.querySelector("#toggle-labels").addEventListener("click", () => {
   render();
 });
 
-document.querySelector("#toggle-sidebar").addEventListener("click", () => {
-  shell.classList.toggle("sidebar-hidden");
-  renderToggleLabels();
-});
+// Left menu and right details panel: hidden with the button inside each panel, shown again with
+// the button on the canvas edge. The choice is remembered.
+function setPanelHidden(side, hidden) {
+  shell.classList.toggle(side === "left" ? "sidebar-hidden" : "inspector-hidden", hidden);
+  const panels = readJsonKey(PANELS_KEY);
+  panels[side] = hidden;
+  safeSet(PANELS_KEY, JSON.stringify(panels));
+  applyView();
+}
 
-document.querySelector("#toggle-inspector").addEventListener("click", () => {
-  shell.classList.toggle("inspector-hidden");
-  renderToggleLabels();
-});
+document.querySelector("#hide-left").addEventListener("click", () => setPanelHidden("left", true));
+document.querySelector("#show-left").addEventListener("click", () => setPanelHidden("left", false));
+document.querySelector("#hide-right").addEventListener("click", () => setPanelHidden("right", true));
+document.querySelector("#show-right").addEventListener("click", () => setPanelHidden("right", false));
 
-document.querySelector("#focus-canvas").addEventListener("click", () => {
-  const focused = shell.classList.contains("sidebar-hidden") && shell.classList.contains("inspector-hidden");
-  shell.classList.toggle("sidebar-hidden", !focused);
-  shell.classList.toggle("inspector-hidden", !focused);
-  renderToggleLabels();
-});
+function restorePanels() {
+  const panels = readJsonKey(PANELS_KEY);
+  shell.classList.toggle("sidebar-hidden", panels.left === true);
+  shell.classList.toggle("inspector-hidden", panels.right === true);
+}
+
+// Every menu section can be folded open or closed; the choice is remembered per section.
+function setUpSections() {
+  const saved = readJsonKey(SECTIONS_KEY);
+  document.querySelectorAll("details[data-section]").forEach((section) => {
+    if (saved[section.dataset.section] === false) section.open = false;
+    const remember = (open) => {
+      const sections = readJsonKey(SECTIONS_KEY);
+      sections[section.dataset.section] = open;
+      safeSet(SECTIONS_KEY, JSON.stringify(sections));
+    };
+    // Saved on the click itself (the "toggle" event comes a moment later) and again on toggle.
+    section.querySelector("summary").addEventListener("click", () => remember(!section.open));
+    section.addEventListener("toggle", () => remember(section.open));
+  });
+}
 
 function renderToggleLabels() {
   const labelsButton = document.querySelector("#toggle-labels");
   labelsButton.textContent = labelsVisible ? t("labelsOn") : t("labelsOff");
   labelsButton.setAttribute("aria-pressed", String(labelsVisible));
-  document.querySelector("#toggle-sidebar").textContent = shell.classList.contains("sidebar-hidden") ? t("showLeft") : t("hideLeft");
-  document.querySelector("#toggle-inspector").textContent = shell.classList.contains("inspector-hidden") ? t("showRight") : t("hideRight");
 }
 
 const languageSelect = document.querySelector("#language-select");
@@ -587,6 +626,42 @@ document.querySelector("#zoom-reset").addEventListener("click", () => {
   applyView();
   save();
 });
+document.querySelector("#zoom-fit").addEventListener("click", fitToContent);
+
+// Zooms and pans so every organism of the map is on screen.
+function fitToContent() {
+  const width = viewport.clientWidth;
+  const height = viewport.clientHeight;
+  if (!width || !height) return;
+  if (!state.organisms.length) {
+    view = { ...DEFAULT_VIEW };
+  } else {
+    const minX = Math.min(...state.organisms.map((item) => item.x));
+    const minY = Math.min(...state.organisms.map((item) => item.y));
+    const maxX = Math.max(...state.organisms.map((item) => item.x + NODE_WIDTH));
+    const maxY = Math.max(...state.organisms.map((item) => item.y + nodeHeight(item)));
+    const padding = 80;
+    const scale = clamp(Math.min((width - padding * 2) / (maxX - minX), (height - padding * 2) / (maxY - minY)), 0.25, 1.2);
+    view = {
+      scale,
+      x: (width - (maxX - minX) * scale) / 2 - minX * scale,
+      y: (height - (maxY - minY) * scale) / 2 - minY * scale,
+    };
+  }
+  applyView();
+  save();
+}
+
+function anyOrganismOnScreen() {
+  const width = viewport.clientWidth;
+  const height = viewport.clientHeight;
+  if (!width || !height) return true;
+  const left = -view.x / view.scale;
+  const top = -view.y / view.scale;
+  const right = (width - view.x) / view.scale;
+  const bottom = (height - view.y) / view.scale;
+  return state.organisms.some((item) => item.x + NODE_WIDTH > left && item.x < right && item.y + nodeHeight(item) > top && item.y < bottom);
+}
 
 // ---------- Projects ----------
 
@@ -620,9 +695,56 @@ document.querySelector("#new-project").addEventListener("click", () => {
   projectNameInput.select();
 });
 
-document.querySelector("#seed-world").addEventListener("click", () => {
-  createProject(t("seedProjectName"), [{ name: t("seedMapName"), data: buildSeed() }]);
+const templateDialog = document.querySelector("#template-dialog");
+const templateList = document.querySelector("#template-list");
+const templateNameInput = document.querySelector("#template-project-name");
+
+document.querySelector("#open-templates").addEventListener("click", () => {
+  const templates = Templates.list(I18N.getLanguage());
+  templateList.innerHTML = templates
+    .map((template, index) => {
+      const meta = `${I18N.plural("mapCount", template.mapCount)} · ${I18N.plural("organismCount", template.organismCount)}`;
+      return `<label class="template-option">
+        <input type="radio" name="template" value="${escapeHtml(template.id)}"${index === 0 ? " checked" : ""} />
+        <span class="template-text">
+          <span class="template-name" dir="auto">${escapeHtml(template.name)}</span>
+          <span class="template-description" dir="auto">${escapeHtml(template.description)}</span>
+          <span class="template-meta">${escapeHtml(meta)}</span>
+        </span>
+      </label>`;
+    })
+    .join("");
+  suggestTemplateName();
+  openDialog(templateDialog);
 });
+
+templateList.addEventListener("change", suggestTemplateName);
+
+// The new project gets the template's name, numbered when that name is already in use.
+function suggestTemplateName() {
+  const selected = templateList.querySelector("input:checked");
+  const template = Templates.list(I18N.getLanguage()).find((item) => item.id === selected?.value);
+  if (template) templateNameInput.value = uniqueProjectName(template.name);
+}
+
+function uniqueProjectName(base) {
+  const names = new Set(liveProjects().map((project) => project.name.trim().toLowerCase()));
+  if (!names.has(base.trim().toLowerCase())) return base;
+  let number = 2;
+  while (names.has(`${base} ${number}`.toLowerCase())) number += 1;
+  return `${base} ${number}`;
+}
+
+document.querySelector("#template-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const selected = templateList.querySelector("input:checked");
+  if (!selected) return;
+  const template = Templates.build(selected.value, I18N.getLanguage(), createId);
+  closeDialog(templateDialog);
+  createProject(templateNameInput.value.trim() || template.name, template.maps);
+});
+
+document.querySelector("#template-cancel").addEventListener("click", () => closeDialog(templateDialog));
 
 document.querySelector("#duplicate-project").addEventListener("click", () => {
   const project = activeProject();
@@ -635,11 +757,8 @@ document.querySelector("#duplicate-project").addEventListener("click", () => {
 document.querySelector("#delete-project").addEventListener("click", () => {
   const project = activeProject();
   if (!project) return;
-  const maps = mapsOf(project.id);
-  if (!window.confirm(t("confirmDeleteProject", { name: project.name, maps: I18N.plural("mapCount", maps.length) }))) return;
   flushSave();
-  maps.forEach(deleteRecord);
-  deleteRecord(project);
+  trashRecord(project);
   activeProjectId = null;
   activeMapId = null;
   ensureAnyProject();
@@ -685,10 +804,125 @@ function createProject(name, maps) {
   return project;
 }
 
+// Removes a record for good. The tombstone (no data) tells other devices to remove it too.
 function deleteRecord(record) {
   record.deleted = true;
   record.data = null;
+  delete record.trashedAt;
   markChanged(record);
+}
+
+// Deleting a project or map moves it to the trash; it can be restored for TRASH_KEEP_MS.
+function trashRecord(record) {
+  record.trashedAt = Date.now();
+  markChanged(record);
+}
+
+function trashedItems() {
+  return [...records.values()]
+    .filter((record) => (record.kind === "project" || record.kind === "map") && !record.deleted && record.trashedAt)
+    .sort((a, b) => b.trashedAt - a.trashedAt);
+}
+
+function restoreFromTrash(record) {
+  delete record.trashedAt;
+  markChanged(record);
+  // A map can only come back inside a project that is not in the trash.
+  const project = record.kind === "map" ? records.get(record.projectId) : record;
+  if (project && project !== record && project.trashedAt) {
+    delete project.trashedAt;
+    markChanged(project);
+  }
+  if (record.kind === "map") openMap(record.id);
+  else openProject(record.id);
+}
+
+function deleteForever(record) {
+  if (record.kind === "project") {
+    [...records.values()]
+      .filter((item) => item.kind === "map" && !item.deleted && item.projectId === record.id)
+      .forEach(deleteRecord);
+  }
+  deleteRecord(record);
+}
+
+function purgeOldTrash() {
+  const cutoff = Date.now() - TRASH_KEEP_MS;
+  trashedItems()
+    .filter((record) => record.trashedAt < cutoff)
+    .forEach(deleteForever);
+}
+
+function renderTrashButton() {
+  const count = trashedItems().length;
+  document.querySelector("#trash-label").textContent = count ? t("trashCount", { count: I18N.formatNumber(count) }) : t("trash");
+}
+
+const trashDialog = document.querySelector("#trash-dialog");
+const trashList = document.querySelector("#trash-list");
+
+function renderTrash() {
+  const items = trashedItems();
+  trashList.innerHTML = items
+    .map((record) => {
+      const date = I18N.formatDate(record.trashedAt);
+      const meta =
+        record.kind === "project"
+          ? t("trashedProject", { maps: I18N.plural("mapCount", mapsOf(record.id).length), date })
+          : t("trashedMap", { project: displayName(records.get(record.projectId)?.name, "untitledProject"), date });
+      const fallback = record.kind === "project" ? "untitledProject" : "mainMapName";
+      return `<li class="trash-item">
+        <span class="trash-text">
+          <span class="trash-name" dir="auto">${escapeHtml(displayName(record.name, fallback))}</span>
+          <span class="trash-meta">${escapeHtml(meta)}</span>
+        </span>
+        <span class="trash-actions">
+          <button type="button" data-action="restore" data-id="${escapeHtml(record.id)}">${escapeHtml(t("restore"))}</button>
+          <button type="button" class="danger" data-action="forever" data-id="${escapeHtml(record.id)}">${escapeHtml(t("deleteForever"))}</button>
+        </span>
+      </li>`;
+    })
+    .join("");
+  document.querySelector("#trash-empty").hidden = items.length > 0;
+  document.querySelector("#empty-trash").disabled = items.length === 0;
+}
+
+document.querySelector("#open-trash").addEventListener("click", () => {
+  renderTrash();
+  openDialog(trashDialog);
+});
+
+trashList.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-action]");
+  const record = button && records.get(button.dataset.id);
+  if (!record) return;
+  if (button.dataset.action === "restore") {
+    restoreFromTrash(record);
+  } else {
+    if (!window.confirm(t("confirmDeleteForever", { name: record.name }))) return;
+    deleteForever(record);
+  }
+  renderTrash();
+  render();
+});
+
+document.querySelector("#empty-trash").addEventListener("click", () => {
+  if (!trashedItems().length || !window.confirm(t("confirmEmptyTrash"))) return;
+  trashedItems().forEach(deleteForever);
+  renderTrash();
+  render();
+});
+
+document.querySelector("#trash-close").addEventListener("click", () => closeDialog(trashDialog));
+
+function openDialog(dialog) {
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+}
+
+function closeDialog(dialog) {
+  if (typeof dialog.close === "function") dialog.close();
+  else dialog.removeAttribute("open");
 }
 
 // Every device always has at least one project; an automatic one is not uploaded until edited.
@@ -753,9 +987,9 @@ document.querySelector("#duplicate-map").addEventListener("click", () => {
 document.querySelector("#delete-map").addEventListener("click", () => {
   const map = activeMap();
   const project = activeProject();
-  if (!map || !project || !window.confirm(t("confirmDeleteMap", { name: map.name }))) return;
+  if (!map || !project) return;
   flushSave();
-  deleteRecord(map);
+  trashRecord(map);
   markChanged(project);
   activeMapId = null;
   openProject(project.id);
@@ -788,7 +1022,7 @@ function addMap(name, data = {}, focusName = true) {
 function openMap(mapId) {
   if (saveTimer) flushSave();
   const map = records.get(mapId);
-  if (!map || map.deleted) return;
+  if (!map || map.deleted || map.trashedAt) return;
   activeMapId = map.id;
   activeProjectId = map.projectId;
   const lastMaps = readJsonKey(LAST_MAPS_KEY);
@@ -802,6 +1036,8 @@ function openMap(mapId) {
   undoStack = [];
   contentChanged = false;
   render();
+  // A map saved while panned far away would look empty: bring its organisms into view.
+  if (state.organisms.length && !anyOrganismOnScreen()) fitToContent();
 }
 
 function cloneMapData(data) {
@@ -944,10 +1180,10 @@ async function applyRemote(remoteRecords) {
 
   const project = activeProject();
   const map = activeMap();
-  if (!project || project.deleted) {
+  if (!project || project.deleted || project.trashedAt) {
     ensureAnyProject();
     openProject(readActiveProjectId());
-  } else if (!map || map.deleted) {
+  } else if (!map || map.deleted || map.trashedAt) {
     openProject(project.id);
   } else if (activeMapReplaced) {
     openMap(map.id);
@@ -1138,24 +1374,6 @@ function slugify(value) {
     .slice(0, 60);
 }
 
-function buildSeed() {
-  const ids = {};
-  const organisms = SEED_ORGANISMS.map((item) => {
-    ids[item.key] = createId();
-    return {
-      id: ids[item.key],
-      name: t(`seed.${item.key}.name`),
-      role: item.role,
-      notes: t(`seed.${item.key}.notes`),
-      x: item.x,
-      y: item.y,
-      imageId: "",
-    };
-  });
-  const links = SEED_LINKS.map((link) => ({ id: createId(), source: ids[link.source], target: ids[link.target], type: link.type }));
-  return { organisms, links };
-}
-
 function nodeHeight(organism) {
   return imageSrc(organism.imageId) ? 230 : NODE_BASE_HEIGHT;
 }
@@ -1228,8 +1446,13 @@ async function migrateOrSeed() {
     const project = storeRecord(newRecord("project", { name: t("firstWorldName"), data: {} }));
     storeRecord(newRecord("map", { projectId: project.id, name: t("mainMapName"), data }));
   } else {
-    const project = storeRecord(newRecord("project", { name: t("seedProjectName"), data: {}, pristine: true }));
-    storeRecord(newRecord("map", { projectId: project.id, name: t("seedMapName"), data: normalizeMapData(buildSeed()), pristine: true }));
+    const template = Templates.build(Templates.DEFAULT_ID, I18N.getLanguage(), createId);
+    const project = storeRecord(newRecord("project", { name: template.name, data: {}, pristine: true }));
+    template.maps.forEach((map, index) => {
+      storeRecord(
+        newRecord("map", { projectId: project.id, name: map.name, createdAt: project.createdAt + index, data: normalizeMapData(map.data), pristine: true }),
+      );
+    });
   }
   safeSet(LEGACY_MIGRATED_KEY, "1");
 }
@@ -1250,6 +1473,8 @@ function cleanUpUnusedImages() {
 
 async function init() {
   I18N.applyDocument();
+  restorePanels();
+  setUpSections();
   renderSync(CloudSync.getState());
   render();
   let stored = [];
@@ -1262,6 +1487,7 @@ async function init() {
     if (record && record.id && record.kind) records.set(record.id, record);
   });
   if (!stored.length) await migrateOrSeed();
+  purgeOldTrash();
   ensureAnyProject();
   cleanUpUnusedImages();
   await flushSave();

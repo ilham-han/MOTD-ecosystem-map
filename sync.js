@@ -273,7 +273,8 @@ const CloudSync = (() => {
       kind: record.kind,
       project_id: record.projectId || null,
       name: record.name ?? null,
-      data: record.deleted ? null : record.data,
+      // The trash date travels inside data, so the database table needs no extra column.
+      data: record.deleted ? null : record.trashedAt ? { ...(record.data || {}), trashedAt: record.trashedAt } : record.data,
       deleted: Boolean(record.deleted),
       created_at: record.createdAt,
       updated_at: record.updatedAt,
@@ -281,12 +282,18 @@ const CloudSync = (() => {
   }
 
   function fromRow(row) {
+    let data = row.data;
+    let trashedAt;
+    if (data && typeof data === "object" && !Array.isArray(data) && data.trashedAt) {
+      ({ trashedAt, ...data } = data);
+    }
     return {
       id: row.id,
       kind: row.kind,
       projectId: row.project_id || undefined,
       name: row.name ?? undefined,
-      data: row.data,
+      trashedAt: Number(trashedAt) || undefined,
+      data,
       deleted: Boolean(row.deleted),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),

@@ -21,11 +21,13 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 - Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
-- Connect them with relationships like eats, infects, hosts, protects, and competes with.
+- Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green), shown in the legend.
 - Drag nodes around the map to arrange your ecosystem.
 - Edit selected organisms in the right inspector.
 - Add creature images. They are shrunk to at most 1024 px (WebP) before saving, so storage and sync stay small.
-- Start a new project from the World of Ant example.
+- Start a new project from a **Template** (for now: *The World of Ant*). More templates can be added in `templates.js`.
+- Get deleted projects and maps back from the **Trash** for 30 days.
+- Fold each sidebar section open or closed, and hide either sidebar to work on the canvas alone.
 - Export a project (all its maps) as JSON and import it again later, or import a single map into the current project.
 - Optional cloud sync between your devices, see `SYNC_SETUP.md`.
 
@@ -36,7 +38,7 @@ Pick a language from the **Language** menu in the top bar: **English** or **Baha
 - On the first visit the app uses the browser's language when it is supported, otherwise English.
 - The choice is remembered in the browser (`localStorage`).
 - Link straight to a language with `?lang=`, for example `index.html?lang=id`.
-- Your organisms keep the names and notes you typed. "Load Ant World" loads the starter world in the current language.
+- Your organisms keep the names and notes you typed. A **Template** is copied in the language that is active when you create the project.
 - Saved maps and exported JSON store roles and relationships as English keys (`producer`, `eats`, ...), so a file made in one language opens in the other.
 - Native browser controls such as the file picker ("Choose File") follow the browser's own language, not this menu.
 
@@ -60,14 +62,15 @@ One **project** is one worldbuilding world. A project holds one or more **ecosys
 **Projects panel** (top of the left sidebar), most recently edited first:
 
 - **New project** starts a project with one empty map and puts the cursor in **Project name**.
-- **Ant World example** starts a project from the example ecosystem.
+- **Template** opens a list of ready-made worlds. Pick one, give the project a name (a number is added when the name is already used) and create it. The template itself never changes, so you can use it as often as you like.
 - **Duplicate** copies the whole project with all its maps.
-- **Delete project** asks for confirmation and deletes the project with all its maps.
+- **Delete project** moves the project, with all its maps, to the trash.
+- **Trash** (with the number of items) lists deleted projects and maps. **Restore** brings one back (a map also brings back its project when that was deleted too); **Delete forever** and **Empty trash** remove them for good. Items are removed for good automatically after 30 days. With cloud sync on, the trash is the same on all your devices.
 - **Export project** downloads all maps of the project as one JSON file (images included).
   **Import project** turns such a file into a new project. Files from earlier versions also work.
 
 **Map tabs** (above the canvas) switch between the maps of the open project; **+ New map** adds one.
-The **Ecosystem map** panel renames, duplicates or deletes the open map, imports a map file into the
+The **Ecosystem map** panel renames, duplicates or deletes (to the trash) the open map, imports a map file into the
 project, or clears the map. Undo (`Ctrl+Z` / `Cmd+Z`) works per map, while that map stays open.
 
 Everything is saved automatically in this browser with IndexedDB (falling back to `localStorage`,
@@ -76,6 +79,24 @@ on one site address. Use **Export project** to back up or move a world.
 
 Data from earlier versions is moved over on first load: each old project becomes a project with one
 "Main map", and a map from the single-map version becomes the project "My first world".
+
+## Layout
+
+- Every section of the left sidebar (Projects, Ecosystem map, Add organism, Add relationship) and of the
+  right sidebar (Selected organism, Worldbuilding checks) folds open or closed when you click its title.
+  The app remembers which sections are open.
+- **« Hide menu** (top of the left sidebar) and **Hide details »** (top of the right sidebar) hide a
+  sidebar. Hide both to use the whole screen for the canvas. **» Menu** and **Details «** at the edges
+  of the canvas bring them back.
+- **Fit all** (next to the zoom buttons) zooms and pans so every organism is in view. A map that opens
+  with all its organisms off screen does this by itself.
+
+## Add a template
+
+Templates live in `templates.js`. Copy the `ant-world` block, give it a new `id`, and write the name,
+description, map names, organism names and notes in English (`en`) and Indonesian (`id`). The comment
+at the top of the file lists the allowed roles and relationship types. The new template shows up in
+the **Template** list straight away.
 
 ## Cloud sync (optional)
 

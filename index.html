@@ -28,105 +28,115 @@
             <p data-i18n="tagline">Build food webs for speculative worlds.</p>
           </div>
         </div>
+        <button id="hide-left" class="side-toggle" type="button">« <span data-i18n="hideLeft">Hide menu</span></button>
 
-        <section class="panel projects-panel">
-          <h2 id="projects-heading" data-i18n="projects">Projects</h2>
-          <ul id="project-list" class="project-list" aria-labelledby="projects-heading"></ul>
-          <label>
-            <span data-i18n="projectName">Project name</span>
-            <input id="project-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
-          </label>
-          <div class="button-row">
-            <button id="new-project" class="primary" type="button" data-i18n="newProject">New project</button>
-            <button id="seed-world" type="button" data-i18n="newFromTemplate">Ant World example</button>
-          </div>
-          <div class="button-row">
-            <button id="duplicate-project" type="button" data-i18n="duplicateProject">Duplicate</button>
-            <button id="delete-project" class="danger" type="button" data-i18n="deleteProject">Delete project</button>
-          </div>
-          <div class="button-row">
-            <button id="export-world" type="button" data-i18n="exportProject">Export project</button>
-            <label class="file-button">
-              <span data-i18n="importProject">Import project</span>
-              <input id="import-project" type="file" accept="application/json,.json" />
+        <details class="panel projects-panel collapsible" data-section="projects" open>
+          <summary class="panel-summary"><h2 id="projects-heading" data-i18n="projects">Projects</h2></summary>
+          <div class="panel-body">
+            <ul id="project-list" class="project-list" aria-labelledby="projects-heading"></ul>
+            <label>
+              <span data-i18n="projectName">Project name</span>
+              <input id="project-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
             </label>
+            <div class="button-row">
+              <button id="new-project" class="primary" type="button" data-i18n="newProject">New project</button>
+              <button id="open-templates" type="button" data-i18n="newFromTemplate">Template</button>
+            </div>
+            <div class="button-row">
+              <button id="duplicate-project" type="button" data-i18n="duplicateProject">Duplicate</button>
+              <button id="delete-project" class="danger" type="button" data-i18n="deleteProject">Delete project</button>
+            </div>
+            <div class="button-row">
+              <button id="export-world" type="button" data-i18n="exportProject">Export project</button>
+              <label class="file-button">
+                <span data-i18n="importProject">Import project</span>
+                <input id="import-project" type="file" accept="application/json,.json" />
+              </label>
+            </div>
+            <button id="open-trash" class="full-width trash-button" type="button"><span id="trash-label">Trash</span></button>
           </div>
-        </section>
+        </details>
 
-        <section class="panel map-panel">
-          <h2 data-i18n="mapPanel">Ecosystem map</h2>
-          <label>
-            <span data-i18n="mapName">Map name</span>
-            <input id="map-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
-          </label>
-          <div class="button-row">
-            <button id="duplicate-map" type="button" data-i18n="duplicateMap">Duplicate map</button>
-            <button id="delete-map" class="danger" type="button" data-i18n="deleteMap">Delete map</button>
+        <details class="panel map-panel collapsible" data-section="map" open>
+          <summary class="panel-summary"><h2 data-i18n="mapPanel">Ecosystem map</h2></summary>
+          <div class="panel-body">
+            <label>
+              <span data-i18n="mapName">Map name</span>
+              <input id="map-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
+            </label>
+            <div class="button-row">
+              <button id="duplicate-map" type="button" data-i18n="duplicateMap">Duplicate map</button>
+              <button id="delete-map" class="danger" type="button" data-i18n="deleteMap">Delete map</button>
+            </div>
+            <div class="button-row">
+              <label class="file-button">
+                <span data-i18n="importMap">Import map</span>
+                <input id="import-map" type="file" accept="application/json,.json" />
+              </label>
+              <button id="clear-world" type="button" data-i18n="clearMap">Clear map</button>
+            </div>
           </div>
-          <div class="button-row">
-            <label class="file-button">
-              <span data-i18n="importMap">Import map</span>
-              <input id="import-map" type="file" accept="application/json,.json" />
-            </label>
-            <button id="clear-world" type="button" data-i18n="clearMap">Clear map</button>
+        </details>
+
+        <details class="panel collapsible" data-section="organism" open>
+          <summary class="panel-summary"><h2 data-i18n="addOrganism">Add Organism</h2></summary>
+          <div class="panel-body">
+            <form id="organism-form">
+              <label>
+                <span data-i18n="name">Name</span>
+                <input id="organism-name" type="text" dir="auto" data-i18n-placeholder="namePlaceholder" placeholder="Crystal ant queen" required />
+              </label>
+              <label>
+                <span data-i18n="role">Role</span>
+                <select id="organism-role">
+                  <option value="producer" data-i18n="roles.producer">Producer</option>
+                  <option value="herbivore" data-i18n="roles.herbivore">Herbivore</option>
+                  <option value="predator" data-i18n="roles.predator">Predator</option>
+                  <option value="parasite" data-i18n="roles.parasite">Parasite</option>
+                  <option value="decomposer" data-i18n="roles.decomposer">Decomposer</option>
+                  <option value="apex" data-i18n="roles.apex">Apex threat</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="niche">Niche</span>
+                <textarea id="organism-notes" rows="3" dir="auto" data-i18n-placeholder="nichePlaceholder" placeholder="What it eats, where it lives, why it matters"></textarea>
+              </label>
+              <label>
+                <span data-i18n="creatureImage">Creature image</span>
+                <input id="organism-image" type="file" accept="image/*" />
+              </label>
+              <button class="primary" type="submit" data-i18n="addToMap">Add to map</button>
+            </form>
           </div>
-        </section>
+        </details>
 
-        <section class="panel">
-          <h2 data-i18n="addOrganism">Add Organism</h2>
-          <form id="organism-form">
-            <label>
-              <span data-i18n="name">Name</span>
-              <input id="organism-name" type="text" dir="auto" data-i18n-placeholder="namePlaceholder" placeholder="Crystal ant queen" required />
-            </label>
-            <label>
-              <span data-i18n="role">Role</span>
-              <select id="organism-role">
-                <option value="producer" data-i18n="roles.producer">Producer</option>
-                <option value="herbivore" data-i18n="roles.herbivore">Herbivore</option>
-                <option value="predator" data-i18n="roles.predator">Predator</option>
-                <option value="parasite" data-i18n="roles.parasite">Parasite</option>
-                <option value="decomposer" data-i18n="roles.decomposer">Decomposer</option>
-                <option value="apex" data-i18n="roles.apex">Apex threat</option>
-              </select>
-            </label>
-            <label>
-              <span data-i18n="niche">Niche</span>
-              <textarea id="organism-notes" rows="3" dir="auto" data-i18n-placeholder="nichePlaceholder" placeholder="What it eats, where it lives, why it matters"></textarea>
-            </label>
-            <label>
-              <span data-i18n="creatureImage">Creature image</span>
-              <input id="organism-image" type="file" accept="image/*" />
-            </label>
-            <button class="primary" type="submit" data-i18n="addToMap">Add to map</button>
-          </form>
-        </section>
-
-        <section class="panel">
-          <h2 data-i18n="addRelationship">Add Relationship</h2>
-          <form id="link-form">
-            <label>
-              <span data-i18n="from">From</span>
-              <select id="link-source"></select>
-            </label>
-            <label>
-              <span data-i18n="relationship">Relationship</span>
-              <select id="link-type">
-                <option value="eats" data-i18n="relations.eats">eats</option>
-                <option value="pollinates" data-i18n="relations.pollinates">pollinates</option>
-                <option value="hosts" data-i18n="relations.hosts">hosts</option>
-                <option value="infects" data-i18n="relations.infects">infects</option>
-                <option value="competes with" data-i18n="relations.competesWith">competes with</option>
-                <option value="protects" data-i18n="relations.protects">protects</option>
-              </select>
-            </label>
-            <label>
-              <span data-i18n="to">To</span>
-              <select id="link-target"></select>
-            </label>
-            <button class="secondary" type="submit" data-i18n="connect">Connect</button>
-          </form>
-        </section>
+        <details class="panel collapsible" data-section="relationship" open>
+          <summary class="panel-summary"><h2 data-i18n="addRelationship">Add Relationship</h2></summary>
+          <div class="panel-body">
+            <form id="link-form">
+              <label>
+                <span data-i18n="from">From</span>
+                <select id="link-source"></select>
+              </label>
+              <label>
+                <span data-i18n="relationship">Relationship</span>
+                <select id="link-type">
+                  <option value="eats" data-i18n="relations.eats">eats</option>
+                  <option value="pollinates" data-i18n="relations.pollinates">pollinates</option>
+                  <option value="hosts" data-i18n="relations.hosts">hosts</option>
+                  <option value="infects" data-i18n="relations.infects">infects</option>
+                  <option value="competes with" data-i18n="relations.competesWith">competes with</option>
+                  <option value="protects" data-i18n="relations.protects">protects</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="to">To</span>
+                <select id="link-target"></select>
+              </label>
+              <button class="secondary" type="submit" data-i18n="connect">Connect</button>
+            </form>
+          </div>
+        </details>
 
       </aside>
 
@@ -147,9 +157,6 @@
               <select id="language-select"></select>
             </label>
             <div class="mode-switch" data-i18n-aria-label="viewControls" aria-label="Map view controls">
-              <button id="toggle-sidebar" type="button">Hide left</button>
-              <button id="toggle-inspector" type="button">Hide right</button>
-              <button id="focus-canvas" type="button" data-i18n="canvasOnly">Canvas only</button>
               <button id="arrange-map" type="button" data-i18n="arrange">Arrange</button>
               <button id="toggle-labels" type="button" aria-pressed="true">Labels on</button>
             </div>
@@ -159,6 +166,8 @@
         <nav id="map-tabs" class="map-tabs" data-i18n-aria-label="mapTabs" aria-label="Maps in this project"></nav>
 
         <section id="canvas-viewport" class="canvas-wrap" data-i18n-aria-label="canvasLabel" aria-label="Ecosystem map canvas">
+          <button id="show-left" class="edge-toggle edge-left" type="button">» <span data-i18n="showLeft">Menu</span></button>
+          <button id="show-right" class="edge-toggle edge-right" type="button"><span data-i18n="showRight">Details</span> «</button>
           <div id="map-stage">
             <svg id="map-lines" aria-hidden="true"></svg>
             <div id="map-canvas"></div>
@@ -168,6 +177,7 @@
             <span id="zoom-level">100%</span>
             <button id="zoom-in" type="button" data-i18n-aria-label="zoomIn" aria-label="Zoom in">+</button>
             <button id="zoom-reset" type="button" data-i18n="zoomReset">Reset</button>
+            <button id="zoom-fit" type="button" data-i18n="zoomFit">Fit all</button>
           </div>
           <div class="legend">
             <span><i class="producer"></i><span data-i18n="roles.producer">Producer</span></span>
@@ -176,56 +186,62 @@
             <span><i class="parasite"></i><span data-i18n="roles.parasite">Parasite</span></span>
             <span><i class="decomposer"></i><span data-i18n="roles.decomposer">Decomposer</span></span>
             <span><i class="apex"></i><span data-i18n="legendApex">Apex</span></span>
+            <span id="legend-relations" class="legend-relations"></span>
           </div>
         </section>
       </main>
 
       <aside class="inspector">
-        <section class="panel detail">
-          <h2 data-i18n="selectedOrganism">Selected Organism</h2>
-          <div id="empty-detail" class="empty-state" data-i18n="emptyDetail">
-            Select a creature or plant on the map to inspect its role.
-          </div>
-          <form id="detail-form" class="hidden">
-            <label>
-              <span data-i18n="name">Name</span>
-              <input id="detail-name" type="text" dir="auto" />
-            </label>
-            <label>
-              <span data-i18n="role">Role</span>
-              <select id="detail-role">
-                <option value="producer" data-i18n="roles.producer">Producer</option>
-                <option value="herbivore" data-i18n="roles.herbivore">Herbivore</option>
-                <option value="predator" data-i18n="roles.predator">Predator</option>
-                <option value="parasite" data-i18n="roles.parasite">Parasite</option>
-                <option value="decomposer" data-i18n="roles.decomposer">Decomposer</option>
-                <option value="apex" data-i18n="roles.apex">Apex threat</option>
-              </select>
-            </label>
-            <label>
-              <span data-i18n="nicheNotes">Niche notes</span>
-              <textarea id="detail-notes" rows="6" dir="auto"></textarea>
-            </label>
-            <label>
-              <span data-i18n="creatureImage">Creature image</span>
-              <input id="detail-image" type="file" accept="image/*" />
-            </label>
-            <button id="remove-image" type="button" data-i18n="removeImage">Remove image</button>
-            <div class="button-row">
-              <button class="primary" type="submit" data-i18n="save">Save</button>
-              <button id="delete-organism" class="danger" type="button" data-i18n="delete">Delete</button>
+        <button id="hide-right" class="side-toggle side-toggle-right" type="button"><span data-i18n="hideRight">Hide details</span> »</button>
+        <details class="panel detail collapsible" data-section="detail" open>
+          <summary class="panel-summary"><h2 data-i18n="selectedOrganism">Selected Organism</h2></summary>
+          <div class="panel-body">
+            <div id="empty-detail" class="empty-state" data-i18n="emptyDetail">
+              Select a creature or plant on the map to inspect its role.
             </div>
-          </form>
-        </section>
+            <form id="detail-form" class="hidden">
+              <label>
+                <span data-i18n="name">Name</span>
+                <input id="detail-name" type="text" dir="auto" />
+              </label>
+              <label>
+                <span data-i18n="role">Role</span>
+                <select id="detail-role">
+                  <option value="producer" data-i18n="roles.producer">Producer</option>
+                  <option value="herbivore" data-i18n="roles.herbivore">Herbivore</option>
+                  <option value="predator" data-i18n="roles.predator">Predator</option>
+                  <option value="parasite" data-i18n="roles.parasite">Parasite</option>
+                  <option value="decomposer" data-i18n="roles.decomposer">Decomposer</option>
+                  <option value="apex" data-i18n="roles.apex">Apex threat</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="nicheNotes">Niche notes</span>
+                <textarea id="detail-notes" rows="6" dir="auto"></textarea>
+              </label>
+              <label>
+                <span data-i18n="creatureImage">Creature image</span>
+                <input id="detail-image" type="file" accept="image/*" />
+              </label>
+              <button id="remove-image" type="button" data-i18n="removeImage">Remove image</button>
+              <div class="button-row">
+                <button class="primary" type="submit" data-i18n="save">Save</button>
+                <button id="delete-organism" class="danger" type="button" data-i18n="delete">Delete</button>
+              </div>
+            </form>
+          </div>
+        </details>
 
-        <section class="panel">
-          <h2 data-i18n="worldChecks">Worldbuilding Checks</h2>
-          <ul id="checks" class="checks"></ul>
-        </section>
+        <details class="panel collapsible" data-section="checks" open>
+          <summary class="panel-summary"><h2 data-i18n="worldChecks">Worldbuilding Checks</h2></summary>
+          <div class="panel-body">
+            <ul id="checks" class="checks"></ul>
+          </div>
+        </details>
       </aside>
     </div>
 
-    <dialog id="sync-dialog" class="sync-dialog" aria-labelledby="sync-title">
+    <dialog id="sync-dialog" class="app-dialog sync-dialog" aria-labelledby="sync-title">
       <h2 id="sync-title" data-i18n="syncTitle">Cloud sync</h2>
       <p id="sync-not-configured" class="hint" data-i18n="syncNotConfigured">Sync is not set up for this site.</p>
       <form id="sync-login-form" hidden>
@@ -255,7 +271,35 @@
       <button id="sync-close" class="full-width" type="button" data-i18n="close">Close</button>
     </dialog>
 
+    <dialog id="template-dialog" class="app-dialog" aria-labelledby="template-title">
+      <h2 id="template-title" data-i18n="templateTitle">Start from a template</h2>
+      <p class="hint" data-i18n="templateIntro">A template creates a new project with its own copy of the maps.</p>
+      <form id="template-form">
+        <div id="template-list" class="template-list"></div>
+        <label>
+          <span data-i18n="projectNameFromTemplate">Name of the new project</span>
+          <input id="template-project-name" type="text" dir="auto" maxlength="120" autocomplete="off" required />
+        </label>
+        <div class="button-row">
+          <button class="primary" type="submit" data-i18n="createFromTemplate">Create project</button>
+          <button id="template-cancel" type="button" data-i18n="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="trash-dialog" class="app-dialog" aria-labelledby="trash-title">
+      <h2 id="trash-title" data-i18n="trash">Trash</h2>
+      <p class="hint" data-i18n="trashIntro">Deleted projects and maps stay here for 30 days.</p>
+      <ul id="trash-list" class="trash-list"></ul>
+      <p id="trash-empty" class="hint" data-i18n="trashEmpty">The trash is empty.</p>
+      <div class="button-row">
+        <button id="empty-trash" class="danger" type="button" data-i18n="emptyTrash">Empty trash</button>
+        <button id="trash-close" type="button" data-i18n="close">Close</button>
+      </div>
+    </dialog>
+
     <script src="./i18n.js"></script>
+    <script src="./templates.js"></script>
     <script src="./storage.js"></script>
     <script src="./images.js"></script>
     <script src="./sync-config.js"></script>
