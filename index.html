@@ -56,6 +56,23 @@
           </div>
         </details>
 
+        <details class="panel world-panel collapsible" data-section="world" open>
+          <summary class="panel-summary"><h2 data-i18n="worldPanel">World</h2></summary>
+          <div class="panel-body">
+            <div class="world-scope" role="tablist" data-i18n-aria-label="worldScope" aria-label="Show">
+              <button id="world-scope-world" type="button" role="tab" aria-selected="true" data-i18n="worldScopeWorld">Whole world</button>
+              <button id="world-scope-map" type="button" role="tab" aria-selected="false"><span id="world-scope-map-label">This map</span></button>
+            </div>
+            <p id="world-hint" class="hint"></p>
+            <label class="world-description">
+              <span id="world-description-label" data-i18n="worldDescription">Description</span>
+              <textarea id="world-description" rows="3"></textarea>
+            </label>
+            <ul id="world-properties" class="world-properties"></ul>
+            <select id="world-add" class="world-add" data-i18n-aria-label="addProperty" aria-label="Add property"></select>
+          </div>
+        </details>
+
         <details class="panel map-panel collapsible" data-section="map" open>
           <summary class="panel-summary"><h2 data-i18n="mapPanel">Ecosystem map</h2></summary>
           <div class="panel-body">

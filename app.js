@@ -141,7 +141,7 @@ function save() {
   const map = activeMap();
   // A tab that handed over to another tab no longer writes.
   if (!map || !TabGuard.isActive()) return;
-  map.data = { organisms: state.organisms, links: state.links, trash: state.trash || [], view: { ...view } };
+  map.data = { organisms: state.organisms, links: state.links, trash: state.trash || [], view: { ...view }, habitat: map.data && map.data.habitat };
   pendingWrites.add(map.id);
   if (contentChanged) {
     contentChanged = false;
@@ -214,6 +214,7 @@ function render() {
   renderMapTabs();
   renderTrashButton();
   renderRelationLegend();
+  renderWorld();
   document.querySelector("#map-summary").textContent = state.organisms.length
     ? t("mapSummary", { organisms: I18N.formatNumber(state.organisms.length), links: I18N.formatNumber(state.links.length) })
     : t("mapIntro");
@@ -534,10 +535,11 @@ organismForm.addEventListener("submit", async (event) => {
   if (!anyOrganismOnScreen([organism])) centerOn(organism);
 });
 
-// New organisms go into the column of their role (producers on the left, apex threats on the
-// right, like a food chain), in the first free place from the top, so they never land on top of
-// another one. When the column is full they go to the middle of the screen.
-const ROLE_COLUMNS = { producer: 320, herbivore: 760, decomposer: 1180, parasite: 1600, predator: 2050, apex: 2540 };
+// New organisms go into the column of their role: the food chain from producers to apex threats,
+// then parasites and decomposers at the end (they feed on many levels of the chain). In the first
+// free place from the top, so they never land on top of another one. When the column is full they
+// go to the middle of the screen.
+const ROLE_COLUMNS = { producer: 320, herbivore: 760, predator: 1180, apex: 1600, parasite: 2050, decomposer: 2540 };
 const ROW_START = 200;
 const ROW_STEP = 250;
 
@@ -918,6 +920,7 @@ languageSelect.addEventListener("change", () => I18N.setLanguage(languageSelect.
 I18N.onChange(() => {
   languageSelect.value = I18N.getLanguage();
   render();
+  renderWorld(true);
   renderSync(CloudSync.getState());
 });
 
@@ -1114,7 +1117,7 @@ document.querySelector("#project-form").addEventListener("submit", (event) => {
   closeDialog(projectDialog);
   if (templateId) {
     const template = Templates.build(templateId, I18N.getLanguage(), createId);
-    createProject(name || template.name, template.maps);
+    createProject(name || template.name, template.maps, template.world);
   } else {
     createProject(name || t("untitledProject"), [{ name: t("newMapName", { count: 1 }) }]);
   }
@@ -1168,7 +1171,7 @@ document.querySelector("#duplicate-project").addEventListener("click", () => {
   if (!project) return;
   save();
   const maps = mapsOf(project.id).map((map) => ({ name: map.name, data: cloneMapData(map.data) }));
-  createProject(t("copyName", { name: project.name }), maps);
+  createProject(t("copyName", { name: project.name }), maps, JSON.parse(JSON.stringify(worldSheet(project))));
 });
 
 document.querySelector("#delete-project").addEventListener("click", () => {
@@ -1191,6 +1194,7 @@ document.querySelector("#export-world").addEventListener("click", () => {
     version: DATA_VERSION,
     name: project.name,
     exportedAt: new Date().toISOString(),
+    world: worldSheet(project),
     maps: mapsOf(project.id).map(exportMap),
   };
   download(`${slugify(project.name) || "motd-project"}.json`, file);
@@ -1201,12 +1205,12 @@ document.querySelector("#import-project").addEventListener("change", async (even
   if (!parsed) return;
   const maps = [];
   for (const map of parsed.maps) maps.push({ name: map.name, data: await internalizeImages(map.data, map.legacy) });
-  createProject(parsed.name, maps);
+  createProject(parsed.name, maps, parsed.world);
 });
 
-function createProject(name, maps) {
+function createProject(name, maps, world) {
   flushSave();
-  const project = storeRecord(newRecord("project", { name, data: {} }));
+  const project = storeRecord(newRecord("project", { name, data: { world: normalizeSheet(world) } }));
   maps.forEach((map, index) => {
     storeRecord(
       newRecord("map", {
@@ -1462,6 +1466,251 @@ function openProject(projectId, mapId) {
   openMap(target.id);
 }
 
+// ---------- World ----------
+
+// "World" in the menu: what the open project's world is like (project.data.world) and what is
+// different in the open map (map.data.habitat). Each sheet is a description and a list of
+// properties { key, label?, value }: key is one of WORLD_PRESETS or "custom-<id>" with its own
+// label. A map property with the same key as a world property overrides it; a map with no value
+// for it uses the world value. Earth values (verified against NASA, NOAA/WMO and USGS figures,
+// see README) are shown in grey for comparison.
+const WORLD_PRESETS = [
+  { key: "oxygen", earth: true },
+  { key: "carbonDioxide", earth: true },
+  { key: "pressure", earth: true },
+  { key: "gravity", earth: true },
+  { key: "temperature", earth: true },
+  { key: "dayLength", earth: true },
+  { key: "yearLength", earth: true },
+  { key: "axialTilt", earth: true },
+  { key: "light", earth: true },
+  { key: "waterCover", earth: true },
+  { key: "salinity", earth: true },
+  { key: "dissolvedOxygen", earth: true },
+  { key: "humidity" },
+  { key: "terrain" },
+  { key: "climate" },
+  { key: "soil" },
+];
+const WORLD_SCOPE_KEY = "motd-world-scope";
+const OTHER_PROPERTY = "__other";
+const worldPanel = document.querySelector(".world-panel");
+const worldDescription = document.querySelector("#world-description");
+const worldProperties = document.querySelector("#world-properties");
+const worldAdd = document.querySelector("#world-add");
+let worldScope = "world";
+let worldSignature = "";
+try {
+  if (localStorage.getItem(WORLD_SCOPE_KEY) === "map") worldScope = "map";
+} catch (error) {
+  // Without storage the panel opens on the whole world.
+}
+
+const presetOf = (key) => WORLD_PRESETS.find((preset) => preset.key === key);
+
+function normalizeSheet(sheet) {
+  const source = sheet && typeof sheet === "object" ? sheet : {};
+  const seen = new Set();
+  const properties = [];
+  (Array.isArray(source.properties) ? source.properties : []).forEach((property) => {
+    if (!property || typeof property.key !== "string" || !property.key || seen.has(property.key)) return;
+    const label = typeof property.label === "string" ? property.label.trim() : "";
+    if (!presetOf(property.key) && !label) return;
+    seen.add(property.key);
+    const item = { key: property.key, value: typeof property.value === "string" ? property.value : "" };
+    if (label && !presetOf(property.key)) item.label = label;
+    properties.push(item);
+  });
+  return { description: typeof source.description === "string" ? source.description : "", properties };
+}
+
+function propertyName(property) {
+  return presetOf(property.key) ? t(`prop_${property.key}`) : property.label;
+}
+
+function earthHint(key) {
+  const preset = presetOf(key);
+  return preset && preset.earth ? t("earthValue", { value: t(`earth_${key}`) }) : "";
+}
+
+function worldSheet(project = activeProject()) {
+  if (!project) return normalizeSheet(null);
+  if (!project.data || typeof project.data !== "object") project.data = {};
+  project.data.world = normalizeSheet(project.data.world);
+  return project.data.world;
+}
+
+function habitatSheet(map = activeMap()) {
+  if (!map || !map.data) return normalizeSheet(null);
+  map.data.habitat = normalizeSheet(map.data.habitat);
+  return map.data.habitat;
+}
+
+// The rows shown: on "Whole world" the world's properties; on a map, every world property (with
+// the map's own value, if any) followed by the properties only this map has.
+function worldRows() {
+  const world = worldSheet();
+  if (worldScope === "world") return world.properties.map((property) => ({ ...property, own: true }));
+  const habitat = habitatSheet();
+  const rows = world.properties.map((property) => {
+    const local = habitat.properties.find((item) => item.key === property.key);
+    return { key: property.key, label: property.label, value: local ? local.value : "", inherited: property.value, fromWorld: true, own: Boolean(local) };
+  });
+  habitat.properties
+    .filter((property) => !world.properties.some((item) => item.key === property.key))
+    .forEach((property) => rows.push({ ...property, own: true }));
+  return rows;
+}
+
+function currentWorldSignature() {
+  const project = activeProject();
+  const map = activeMap();
+  return JSON.stringify([
+    I18N.getLanguage(),
+    worldScope,
+    project && project.id,
+    project && project.name,
+    map && map.id,
+    map && map.name,
+    worldSheet(project),
+    habitatSheet(map),
+  ]);
+}
+
+function renderWorld(force = false) {
+  const project = activeProject();
+  const map = activeMap();
+  if (!project || !map) return;
+  const signature = currentWorldSignature();
+  if (!force && signature === worldSignature) return;
+  // Never rebuild the fields under the cursor; a change from another device shows on leaving them.
+  if (!force && worldPanel.contains(document.activeElement)) return;
+  worldSignature = signature;
+  const onMap = worldScope === "map";
+  const worldButton = document.querySelector("#world-scope-world");
+  const mapButton = document.querySelector("#world-scope-map");
+  worldButton.setAttribute("aria-selected", String(!onMap));
+  mapButton.setAttribute("aria-selected", String(onMap));
+  document.querySelector("#world-scope-map-label").textContent = t("worldScopeMap", { name: map.name });
+  mapButton.title = t("worldScopeMap", { name: map.name });
+  document.querySelector("#world-hint").textContent = onMap ? t("worldHintMap", { map: map.name }) : t("worldHintWorld", { project: project.name });
+  document.querySelector("#world-description-label").textContent = t(onMap ? "habitatDescription" : "worldDescription");
+  worldDescription.placeholder = t(onMap ? "habitatDescriptionPlaceholder" : "worldDescriptionPlaceholder");
+  worldDescription.value = (onMap ? habitatSheet(map) : worldSheet(project)).description;
+
+  const rows = worldRows();
+  worldProperties.innerHTML = rows
+    .map((row) => {
+      const name = escapeHtml(propertyName(row));
+      const placeholder = row.fromWorld && row.inherited ? row.inherited : earthHint(row.key);
+      let button = "";
+      if (row.fromWorld && row.own) {
+        button = `<button class="icon-button" type="button" data-action="reset" aria-label="${escapeHtml(t("useWorldValue", { name: propertyName(row) }))}" title="${escapeHtml(t("useWorldValue", { name: propertyName(row) }))}">↺</button>`;
+      } else if (!row.fromWorld) {
+        button = `<button class="icon-button" type="button" data-action="remove" aria-label="${escapeHtml(t("removeProperty", { name: propertyName(row) }))}" title="${escapeHtml(t("removeProperty", { name: propertyName(row) }))}">×</button>`;
+      }
+      return `<li class="world-property${row.fromWorld && !row.own ? " inherited" : ""}" data-key="${escapeHtml(row.key)}">
+        <label>
+          <span class="world-property-name">${name}${row.fromWorld ? ` <small>${escapeHtml(t("fromWorld"))}</small>` : ""}</span>
+          <input type="text" value="${escapeHtml(row.value)}" placeholder="${escapeHtml(placeholder)}" />
+        </label>
+        ${button || '<span class="icon-spacer"></span>'}
+      </li>`;
+    })
+    .join("");
+
+  const used = new Set(rows.map((row) => row.key));
+  worldAdd.innerHTML = [
+    `<option value="">${escapeHtml(t("addProperty"))}</option>`,
+    ...WORLD_PRESETS.filter((preset) => !used.has(preset.key)).map(
+      (preset) => `<option value="${preset.key}">${escapeHtml(t(`prop_${preset.key}`))}</option>`,
+    ),
+    `<option value="${OTHER_PROPERTY}">${escapeHtml(t("otherProperty"))}</option>`,
+  ].join("");
+}
+
+// A typed change: saved and synced like any other edit, without rebuilding the fields.
+function worldChanged() {
+  const project = activeProject();
+  if (!project) return;
+  if (worldScope === "map" && activeMap()) markChanged(activeMap());
+  markChanged(project);
+  worldSignature = currentWorldSignature();
+}
+
+function setWorldScope(scope) {
+  worldScope = scope;
+  safeSet(WORLD_SCOPE_KEY, scope);
+  renderWorld(true);
+}
+
+document.querySelector("#world-scope-world").addEventListener("click", () => setWorldScope("world"));
+document.querySelector("#world-scope-map").addEventListener("click", () => setWorldScope("map"));
+
+worldDescription.addEventListener("input", () => {
+  (worldScope === "map" ? habitatSheet() : worldSheet()).description = worldDescription.value;
+  worldChanged();
+});
+
+worldProperties.addEventListener("input", (event) => {
+  const item = event.target.closest(".world-property");
+  if (!item || event.target.tagName !== "INPUT") return;
+  const key = item.dataset.key;
+  const value = event.target.value;
+  if (worldScope === "world") {
+    const property = worldSheet().properties.find((entry) => entry.key === key);
+    if (property) property.value = value;
+  } else {
+    const habitat = habitatSheet();
+    const worldProperty = worldSheet().properties.find((entry) => entry.key === key);
+    const local = habitat.properties.find((entry) => entry.key === key);
+    if (local) local.value = value;
+    else habitat.properties.push(worldProperty && worldProperty.label ? { key, label: worldProperty.label, value } : { key, value });
+    // A cleared override of a world property goes back to the world value.
+    if (worldProperty && !value) habitat.properties = habitat.properties.filter((entry) => entry.key !== key);
+    item.classList.toggle("inherited", Boolean(worldProperty && !value));
+  }
+  worldChanged();
+});
+
+worldProperties.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action]");
+  const item = button && button.closest(".world-property");
+  if (!item) return;
+  const sheet = worldScope === "map" ? habitatSheet() : worldSheet();
+  sheet.properties = sheet.properties.filter((entry) => entry.key !== item.dataset.key);
+  worldChanged();
+  renderWorld(true);
+});
+
+// Leaving the fields shows any change that arrived from another device meanwhile.
+worldPanel.addEventListener("focusout", () =>
+  setTimeout(() => {
+    if (!worldPanel.contains(document.activeElement)) renderWorld(true);
+  }, 0),
+);
+
+function addWorldProperty(property) {
+  (worldScope === "map" ? habitatSheet() : worldSheet()).properties.push(property);
+  worldChanged();
+  renderWorld(true);
+  const input = worldProperties.querySelector(`.world-property[data-key="${CSS.escape(property.key)}"] input`);
+  if (input) input.focus();
+}
+
+worldAdd.addEventListener("change", () => {
+  const key = worldAdd.value;
+  worldAdd.value = "";
+  if (!key) return;
+  if (key !== OTHER_PROPERTY) {
+    addWorldProperty({ key, value: "" });
+    return;
+  }
+  askName({ title: t("newPropertyTitle"), label: t("propertyName"), value: "", button: t("add") }, (label) =>
+    addWorldProperty({ key: `custom-${createId()}`, label, value: "" }),
+  );
+});
+
 // ---------- Maps ----------
 
 mapTabs.addEventListener("click", (event) => {
@@ -1556,6 +1805,7 @@ function exportMap(map) {
     organisms: data.organisms.map(({ imageId, ...organism }) => ({ ...organism, image: imageSrc(imageId) })),
     links: data.links,
     view: data.view,
+    habitat: data.habitat,
   };
 }
 
@@ -1588,7 +1838,7 @@ function parseImport(json, fallbackName) {
       legacy,
     }));
     if (!maps.length) return null;
-    return { name: text(json.name) || fallbackName || t("untitledProject"), maps };
+    return { name: text(json.name) || fallbackName || t("untitledProject"), maps, world: json.world };
   }
   if (isMap(json)) {
     return {
@@ -1962,7 +2212,13 @@ function normalizeMapData(data, { legacy = false } = {}) {
       links: (Array.isArray(entry.links) ? entry.links : []).filter((link) => link && link.source && link.target).map(normalizeLink),
       trashedAt: Number(entry.trashedAt),
     }));
-  return { organisms, links, trash, view: isValidView(source.view) ? { ...source.view } : { ...DEFAULT_VIEW } };
+  return {
+    organisms,
+    links,
+    trash,
+    view: isValidView(source.view) ? { ...source.view } : { ...DEFAULT_VIEW },
+    habitat: normalizeSheet(source.habitat),
+  };
 }
 
 // ---------- Start-up ----------
@@ -2007,7 +2263,7 @@ async function migrateOrSeed() {
     storeRecord(newRecord("map", { projectId: project.id, name: t("mainMapName"), data }));
   } else {
     const template = Templates.build(Templates.DEFAULT_ID, I18N.getLanguage(), createId);
-    const project = storeRecord(newRecord("project", { name: template.name, data: {}, pristine: true }));
+    const project = storeRecord(newRecord("project", { name: template.name, data: { world: normalizeSheet(template.world) }, pristine: true }));
     template.maps.forEach((map, index) => {
       storeRecord(
         newRecord("map", { projectId: project.id, name: map.name, createdAt: project.createdAt + index, data: normalizeMapData(map.data), pristine: true }),

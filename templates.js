@@ -1,8 +1,8 @@
 /*
  * MOTD Ecosystem Map — project templates
  *
- * "Template" in the Projects panel lists everything in TEMPLATES. Choosing one creates a new
- * project with a copy of its maps; the template itself never changes.
+ * "New project" can start from any template in TEMPLATES, and "Template" in the Projects panel adds
+ * a copy of a template's maps to the open project; the template itself never changes.
  *
  * To add a template, copy the "ant-world" block and change it:
  *   - id:          a unique, unchanging key (letters, digits, dashes)
@@ -12,6 +12,11 @@
  *                  decomposer, apex), x and y in canvas pixels (canvas is 3200 × 2200)
  *   - links:       source and target are organism keys; type is one of eats, pollinates, hosts,
  *                  infects, "competes with", protects
+ *   - world (optional, for the project) and habitat (optional, per map): { description, properties }
+ *                  where each property is { key, value } and key is one of the presets in app.js
+ *                  (oxygen, carbonDioxide, pressure, gravity, temperature, dayLength, yearLength,
+ *                  axialTilt, light, waterCover, salinity, dissolvedOxygen, humidity, terrain,
+ *                  climate, soil). Texts are { en, id } like everything else.
  */
 const Templates = (() => {
   const TEMPLATES = [
@@ -25,6 +30,16 @@ const Templates = (() => {
       maps: [
         {
           name: { en: "Underground nest", id: "Sarang bawah tanah" },
+          habitat: {
+            description: {
+              en: "Deep tunnels and fungus chambers with no light. Mineral vents supply the energy.",
+              id: "Terowongan dalam dan ruang jamur tanpa cahaya. Celah mineral memasok energinya.",
+            },
+            properties: [
+              { key: "light", value: { en: "None: the food chain runs on chemosynthesis", id: "Tidak ada: rantai makanan bergantung pada kemosintesis" } },
+              { key: "humidity", value: { en: "High", id: "Tinggi" } },
+            ],
+          },
           organisms: [
             {
               key: "fungalTower", role: "producer", x: 420, y: 420,
@@ -103,6 +118,14 @@ const Templates = (() => {
     }));
   }
 
+  function sheet(source, language) {
+    if (!source) return undefined;
+    return {
+      description: text(source.description, language),
+      properties: (source.properties || []).map((property) => ({ key: property.key, value: text(property.value, language) })),
+    };
+  }
+
   // A fresh copy of a template: { name, maps: [{ name, data: { organisms, links } }] } with new ids.
   function build(templateId, language, createId) {
     const template = TEMPLATES.find((item) => item.id === templateId) || TEMPLATES[0];
@@ -125,8 +148,9 @@ const Templates = (() => {
         const links = map.links
           .filter((link) => ids[link.source] && ids[link.target])
           .map((link) => ({ id: createId(), source: ids[link.source], target: ids[link.target], type: link.type }));
-        return { name: text(map.name, language), data: { organisms, links } };
+        return { name: text(map.name, language), data: { organisms, links, habitat: sheet(map.habitat, language) } };
       }),
+      world: sheet(template.world, language),
     };
   }
 

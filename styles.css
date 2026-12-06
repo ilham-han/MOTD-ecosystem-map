@@ -703,6 +703,91 @@ button:hover,
   font-size: 13px;
 }
 
+/* ---------- World ---------- */
+.world-panel .panel-body {
+  display: grid;
+  gap: 10px;
+}
+
+.world-panel .hint {
+  margin: 0;
+}
+
+.world-scope {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid #b7ab96;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.world-scope button {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 8px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.world-scope button + button {
+  border-inline-start: 1px solid #b7ab96;
+}
+
+.world-scope button[aria-selected="true"] {
+  color: #fff;
+  background: var(--accent);
+}
+
+.world-properties {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.world-property {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  gap: 6px;
+  align-items: end;
+}
+
+.world-property input {
+  padding: 8px 10px;
+}
+
+.world-property small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.world-property small::before {
+  content: "· ";
+}
+
+/* A map value that is not set: the world value shows through, in grey italics in a dashed box. */
+.world-property.inherited input {
+  border-style: dashed;
+  background: transparent;
+}
+
+.world-property.inherited input::placeholder {
+  color: var(--muted);
+  font-style: italic;
+  font-weight: 600;
+}
+
+.world-property .icon-button {
+  height: 36px;
+}
+
+.icon-spacer {
+  width: 32px;
+}
+
 .error-text {
   color: #a8322a;
   font-size: 13px;

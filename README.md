@@ -20,6 +20,7 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 
 - Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
+- Describe what each world is like (oxygen, gravity, temperature, light, terrain…) in the **World** section, with Earth values for comparison, and what is different in each map.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
 - Drag nodes around the map to arrange your ecosystem, or let **Tidy map** line them up by role with fewer crossing lines.
@@ -81,7 +82,8 @@ The **Ecosystem map** panel:
 - **Duplicate map**, **Import map** (a map file into the open project), **Clear map** (its organisms go
   to the trash) and **Delete map** (to the trash). **Delete** in the organism window also moves it to the trash.
 - **Tidy map** puts every organism in a column for its role, in the same order as new organisms are
-  placed (producers on the left, apex threats on the right; roles with no organisms take no space).
+  placed: the food chain from producers to apex threats, then parasites and decomposers at the end,
+  since they feed on many levels of the chain (roles with no organisms take no space).
   Inside a column, organisms linked to each other are kept at similar heights, and a short search
   shifts columns and swaps neighbours so that fewer lines cross and no line runs hidden behind a card,
   where it can. On a map you drag by hand it is a starting point: tidy, then fine-tune.
@@ -96,9 +98,36 @@ on one site address. Use **Export project** to back up or move a world.
 Data from earlier versions is moved over on first load: each old project becomes a project with one
 "Main map", and a map from the single-map version becomes the project "My first world".
 
+## World
+
+The **World** section of the menu describes the open project's world and the open map:
+
+- **Whole world**: a description and properties that hold everywhere in the project, for example
+  oxygen, gravity, day length or light source. **+ Add property** offers 16 suggestions, or
+  **Other** for a property with your own name. Each suggestion shows the Earth value in grey for
+  comparison. × removes a property.
+- **Map: <name>**: what is different in the open map. Every world property is listed; an empty
+  field (dashed, the world value in grey) uses the world value, and typing a value overrides it for
+  this map only. **↺** goes back to the world value. Properties only this map has can be added too.
+
+Everything is saved as you type, synced like the rest, copied by **Duplicate** and kept in exported
+files. The Earth values come from:
+
+| Property | Earth value | Source |
+| --- | --- | --- |
+| Oxygen (O₂) | 20.95% of dry air | [NOAA JetStream: atmosphere](https://www.noaa.gov/jetstream/atmosphere), [Britannica: air](https://www.britannica.com/science/air) |
+| Carbon dioxide (CO₂) | about 427 ppm (2025) | [WMO: greenhouse gas levels](https://wmo.int/news/media-centre/greenhouse-gas-levels-once-again-reach-record-high) (426.8 ppm, global average 2025) |
+| Air pressure, gravity, temperature, day length, year length, axial tilt | 1014 mb; 9.8 m/s²; 15 °C average; 24 h; 365.24 days (tropical year); 23.44° | [NASA Earth Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html) |
+| Water cover | 71% of the surface | [USGS: How much water is there on Earth?](https://www.usgs.gov/water-science-school/science/how-much-water-there-earth) |
+| Salinity | about 35 g/kg in the oceans | [NOAA JetStream: sea water](https://www.noaa.gov/jetstream/ocean/sea-water) |
+| Dissolved oxygen | depends on temperature: cold water holds more | [USGS: temperature affects dissolved oxygen](https://www.usgs.gov/media/images/temperature-affects-dissolved-oxygen-concentrations) |
+
+To change a suggestion, edit `WORLD_PRESETS` in `app.js` and its `prop_…` / `earth_…` texts in
+`i18n.js`.
+
 ## Layout
 
-- The menu on the left has four sections (Projects, Ecosystem map, Add organism, Add relationship);
+- The menu on the left has five sections (Projects, World, Ecosystem map, Add organism, Add relationship);
   each folds open or closed when you click its title. The app remembers which sections are open.
 - **« Hide menu** hides the menu so the canvas fills the screen; **» Menu** on the canvas brings it back.
 - Click an organism to open its window (name, role, notes, image, **Save**, **Delete**). Close it with
@@ -107,8 +136,8 @@ Data from earlier versions is moved over on first load: each old project becomes
   **Labels** (relationship names and organism notes on the map), **Legend**, and
   **Worldbuilding checks** (hints about what the ecosystem still lacks, in a window on the canvas).
   The choices are remembered.
-- A new organism is placed in the column of its role, from producers on the left to apex threats on
-  the right, in the first free spot, so organisms never land on top of each other. Drag to move them.
+- A new organism is placed in the column of its role (producers, herbivores, predators, apex
+  threats, then parasites and decomposers, from left to right) in the first free spot, so organisms never land on top of each other. Drag to move them.
 - **Fit all** (next to the zoom buttons) zooms and pans so every organism is in view, next to any open
   window, legend and zoom buttons rather than under them. A map that opens with all its organisms off
   screen does this by itself.
@@ -119,8 +148,9 @@ Data from earlier versions is moved over on first load: each old project becomes
 ## Add a template
 
 Templates live in `templates.js`. Copy the `ant-world` block, give it a new `id`, and write the name,
-description, map names, organism names and notes in English (`en`) and Indonesian (`id`). The comment
-at the top of the file lists the allowed roles and relationship types. The new template shows up in
+description, map names, organism names and notes in English (`en`) and Indonesian (`id`). A template
+can also fill in the **World** section (`world` for the project, `habitat` per map). The comment
+at the top of the file lists the allowed roles, relationship types and world properties. The new template shows up in
 the **Template** list straight away.
 
 ## Cloud sync (optional)
