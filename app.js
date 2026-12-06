@@ -239,9 +239,13 @@ function renderNodes() {
     node.addEventListener("pointerdown", startNodeDrag);
     node.addEventListener("click", (event) => {
       event.stopPropagation();
+      // The click that ends a move: the move already selected and saved the organism.
+      if (suppressNodeClick) {
+        suppressNodeClick = false;
+        return;
+      }
       selectedId = organism.id;
-      if (suppressNodeClick) suppressNodeClick = false;
-      else popupOpen = true;
+      popupOpen = true;
       render();
     });
     canvas.appendChild(node);
@@ -293,6 +297,8 @@ function renderLines() {
       line.setAttribute("stroke-linecap", "round");
     }
     line.dataset.type = link.type;
+    line.dataset.source = link.source;
+    line.dataset.target = link.target;
     lines.appendChild(line);
 
     if (views.labels) {
@@ -307,6 +313,8 @@ function renderLines() {
       label.setAttribute("font-weight", "800");
       label.setAttribute("text-anchor", "middle");
       label.textContent = I18N.relationLabel(link.type);
+      label.dataset.source = link.source;
+      label.dataset.target = link.target;
       lines.appendChild(label);
     }
   });
@@ -374,9 +382,10 @@ function renderChecks() {
       text: roleCounts.predator || roleCounts.apex ? t("checkPredOk") : t("checkPredMissing"),
     },
   ];
-  checks.innerHTML = messages
-    .map((message) => `<li class="${message.good ? "good" : ""}">${escapeHtml(message.text)}</li>`)
-    .join("");
+  checks.innerHTML = [
+    ...messages.map((message) => `<li class="${message.good ? "good" : ""}">${escapeHtml(message.text)}</li>`),
+    ...renderWorldHints().map((hint) => `<li class="world-hint"><span class="hint-tag">${escapeHtml(t("worldPanel"))}</span> ${escapeHtml(hint)}</li>`),
+  ].join("");
 }
 
 function renderProjects() {
@@ -424,66 +433,226 @@ function displayName(name, fallbackKey) {
 
 // ---------- Canvas interaction ----------
 
-function startNodeDrag(event) {
-  event.stopPropagation();
-  const id = event.currentTarget.dataset.id;
-  const node = event.currentTarget;
-  const organism = state.organisms.find((item) => item.id === id);
-  const start = screenToWorld(event.clientX, event.clientY);
-  const origin = { x: organism.x, y: organism.y };
-  let moved = false;
-  suppressNodeClick = false;
+// One gesture at a time: moving an organism or panning the map, never both. A press on an
+// organism only ever moves that organism; a press on the empty map only ever pans. Each gesture
+// starts after the pointer has moved a few pixels (so a click stays a click), follows the pointer
+// once per screen frame, and ends cleanly however the pointer is released.
+const DRAG_THRESHOLD_PX = 4;
+const SNAP_PX = 8; // alignment snap distance, in screen pixels
+const EDGE_PX = 56; // while moving an organism near the canvas edge, the map scrolls along
+const EDGE_SPEED_PX = 16; // per frame, at the very edge
+let gesture = null;
+const guideX = document.createElement("div");
+const guideY = document.createElement("div");
+guideX.className = "align-guide align-guide-x";
+guideY.className = "align-guide align-guide-y";
+guideX.hidden = true;
+guideY.hidden = true;
+stage.append(guideX, guideY);
 
-  selectedId = id;
-  renderDetail();
-  document.querySelectorAll(".node").forEach((item) => item.classList.toggle("selected", item.dataset.id === id));
-  node.setPointerCapture(event.pointerId);
+// Lines the moving organism up with the others: centres (all cards are equally wide) and top,
+// middle or bottom edges within a few screen pixels snap together and show a guide. Holding Alt
+// moves freely.
+function snapPosition(organism, x, y, free) {
+  guideX.hidden = true;
+  guideY.hidden = true;
+  if (free) return { x, y };
+  const limit = SNAP_PX / view.scale;
+  const height = nodeHeight(organism);
+  let bestX = null;
+  let bestY = null;
+  state.organisms.forEach((other) => {
+    if (other === organism) return;
+    const diffX = other.x - x;
+    if (Math.abs(diffX) <= limit && (!bestX || Math.abs(diffX) < Math.abs(bestX.diff))) bestX = { diff: diffX, at: other.x + NODE_WIDTH / 2 };
+    const otherHeight = nodeHeight(other);
+    [
+      [other.y, 0],
+      [other.y + otherHeight / 2, height / 2],
+      [other.y + otherHeight, height],
+    ].forEach(([at, offset]) => {
+      const diffY = at - (y + offset);
+      if (Math.abs(diffY) <= limit && (!bestY || Math.abs(diffY) < Math.abs(bestY.diff))) bestY = { diff: diffY, at };
+    });
+  });
+  if (bestX) {
+    x += bestX.diff;
+    guideX.style.left = `${bestX.at}px`;
+    guideX.hidden = false;
+  }
+  if (bestY) {
+    y += bestY.diff;
+    guideY.style.top = `${bestY.at}px`;
+    guideY.hidden = false;
+  }
+  return { x, y };
+}
 
-  const move = (moveEvent) => {
-    const current = screenToWorld(moveEvent.clientX, moveEvent.clientY);
-    const dx = current.x - start.x;
-    const dy = current.y - start.y;
-    if (!moved && Math.hypot(dx, dy) > 3) {
-      pushUndo();
-      moved = true;
+// Moves only the lines (and their labels) that touch one organism, instead of redrawing them all.
+function updateLinesFor(id) {
+  const selector = `[data-source="${CSS.escape(id)}"], [data-target="${CSS.escape(id)}"]`;
+  lines.querySelectorAll(selector).forEach((element) => {
+    const source = state.organisms.find((item) => item.id === element.dataset.source);
+    const target = state.organisms.find((item) => item.id === element.dataset.target);
+    if (!source || !target) return;
+    const x1 = source.x + NODE_WIDTH / 2;
+    const y1 = source.y + nodeHeight(source) / 2;
+    const x2 = target.x + NODE_WIDTH / 2;
+    const y2 = target.y + nodeHeight(target) / 2;
+    if (element.tagName === "line") {
+      element.setAttribute("x1", x1);
+      element.setAttribute("y1", y1);
+      element.setAttribute("x2", x2);
+      element.setAttribute("y2", y2);
+    } else {
+      element.setAttribute("x", (x1 + x2) / 2);
+      element.setAttribute("y", (y1 + y2) / 2 - 8);
     }
-    organism.x = clamp(origin.x + dx, 0, CANVAS_WIDTH - NODE_WIDTH);
-    organism.y = clamp(origin.y + dy, 0, CANVAS_HEIGHT - NODE_BASE_HEIGHT);
+  });
+}
+
+function startNodeDrag(event) {
+  // The map never pans from a press on an organism.
+  event.stopPropagation();
+  if (event.button !== 0 || gesture) return;
+  const node = event.currentTarget;
+  const organism = state.organisms.find((item) => item.id === node.dataset.id);
+  if (!organism) return;
+  const pointerId = event.pointerId;
+  const start = { x: event.clientX, y: event.clientY };
+  const grab = screenToWorld(event.clientX, event.clientY);
+  // The point where the card was grabbed stays under the pointer.
+  const offset = { x: grab.x - organism.x, y: grab.y - organism.y };
+  let pointer = { x: event.clientX, y: event.clientY, free: event.altKey };
+  let moved = false;
+  let done = false;
+  let frame = 0;
+  let edgeFrame = 0;
+  gesture = "node";
+  suppressNodeClick = false;
+  selectedId = organism.id;
+  renderDetail();
+  document.querySelectorAll(".node").forEach((item) => item.classList.toggle("selected", item.dataset.id === organism.id));
+  node.setPointerCapture(pointerId);
+
+  const place = () => {
+    frame = 0;
+    const world = screenToWorld(pointer.x, pointer.y);
+    const x = clamp(world.x - offset.x, 0, CANVAS_WIDTH - NODE_WIDTH);
+    const y = clamp(world.y - offset.y, 0, CANVAS_HEIGHT - nodeHeight(organism));
+    const snapped = snapPosition(organism, x, y, pointer.free);
+    organism.x = Math.round(clamp(snapped.x, 0, CANVAS_WIDTH - NODE_WIDTH));
+    organism.y = Math.round(clamp(snapped.y, 0, CANVAS_HEIGHT - nodeHeight(organism)));
     node.style.left = `${organism.x}px`;
     node.style.top = `${organism.y}px`;
+    updateLinesFor(organism.id);
+  };
+
+  // Near the canvas edge the map scrolls along, so an organism can go anywhere in one move.
+  const edgePan = () => {
+    edgeFrame = 0;
+    const rect = viewport.getBoundingClientRect();
+    const push = (position, low, high) => {
+      if (position < low + EDGE_PX) return Math.min(1, (low + EDGE_PX - position) / EDGE_PX);
+      if (position > high - EDGE_PX) return -Math.min(1, (position - high + EDGE_PX) / EDGE_PX);
+      return 0;
+    };
+    const dx = push(pointer.x, rect.left, rect.right);
+    const dy = push(pointer.y, rect.top, rect.bottom);
+    if (!dx && !dy) return;
+    view.x += dx * EDGE_SPEED_PX;
+    view.y += dy * EDGE_SPEED_PX;
+    applyView();
+    place();
+    edgeFrame = requestAnimationFrame(edgePan);
+  };
+
+  const move = (moveEvent) => {
+    if (moveEvent.pointerId !== pointerId) return;
+    pointer = { x: moveEvent.clientX, y: moveEvent.clientY, free: moveEvent.altKey };
+    if (!moved) {
+      if (Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) < DRAG_THRESHOLD_PX) return;
+      moved = true;
+      pushUndo();
+      node.classList.add("dragging");
+      viewport.classList.add("is-dragging");
+    }
+    if (!frame) frame = requestAnimationFrame(place);
+    if (!edgeFrame) edgeFrame = requestAnimationFrame(edgePan);
+  };
+
+  const finish = (endEvent) => {
+    if (done || (endEvent && endEvent.pointerId !== pointerId)) return;
+    done = true;
+    gesture = null;
+    cancelAnimationFrame(frame);
+    cancelAnimationFrame(edgeFrame);
+    node.removeEventListener("pointermove", move);
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) => node.removeEventListener(type, finish));
+    guideX.hidden = true;
+    guideY.hidden = true;
+    node.classList.remove("dragging");
+    viewport.classList.remove("is-dragging");
+    if (!moved) return;
+    place();
+    guideX.hidden = true;
+    guideY.hidden = true;
+    suppressNodeClick = true;
     renderLines();
     save();
   };
 
-  const stop = () => {
-    if (moved) suppressNodeClick = true;
-    node.removeEventListener("pointermove", move);
-    node.removeEventListener("pointerup", stop);
-  };
-
   node.addEventListener("pointermove", move);
-  node.addEventListener("pointerup", stop);
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) => node.addEventListener(type, finish));
 }
 
 function startPan(event) {
-  if (event.target.closest(".node, button, .legend, .float-panel")) return;
+  if (event.target.closest(".node, button, .legend, .float-panel, .zoom-controls")) return;
+  // Left button, or the middle button (the usual "hand" button in drawing apps).
+  if ((event.button !== 0 && event.button !== 1) || gesture) return;
+  if (event.button === 1) event.preventDefault();
+  const pointerId = event.pointerId;
   const start = { x: event.clientX, y: event.clientY, viewX: view.x, viewY: view.y };
-  viewport.setPointerCapture(event.pointerId);
+  let pointer = { x: event.clientX, y: event.clientY };
+  let moved = false;
+  let done = false;
+  let frame = 0;
+  gesture = "pan";
+  viewport.setPointerCapture(pointerId);
+
+  const place = () => {
+    frame = 0;
+    view.x = start.viewX + pointer.x - start.x;
+    view.y = start.viewY + pointer.y - start.y;
+    applyView();
+  };
 
   const move = (moveEvent) => {
-    view.x = start.viewX + moveEvent.clientX - start.x;
-    view.y = start.viewY + moveEvent.clientY - start.y;
-    applyView();
+    if (moveEvent.pointerId !== pointerId) return;
+    pointer = { x: moveEvent.clientX, y: moveEvent.clientY };
+    if (!moved) {
+      if (Math.hypot(pointer.x - start.x, pointer.y - start.y) < DRAG_THRESHOLD_PX) return;
+      moved = true;
+      viewport.classList.add("is-panning");
+    }
+    if (!frame) frame = requestAnimationFrame(place);
+  };
+
+  const finish = (endEvent) => {
+    if (done || (endEvent && endEvent.pointerId !== pointerId)) return;
+    done = true;
+    gesture = null;
+    cancelAnimationFrame(frame);
+    viewport.removeEventListener("pointermove", move);
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) => viewport.removeEventListener(type, finish));
+    viewport.classList.remove("is-panning");
+    if (!moved) return;
+    place();
     save();
   };
 
-  const stop = () => {
-    viewport.removeEventListener("pointermove", move);
-    viewport.removeEventListener("pointerup", stop);
-  };
-
   viewport.addEventListener("pointermove", move);
-  viewport.addEventListener("pointerup", stop);
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) => viewport.addEventListener(type, finish));
 }
 
 function applyView() {
@@ -1636,6 +1805,7 @@ function worldChanged() {
   if (worldScope === "map" && activeMap()) markChanged(activeMap());
   markChanged(project);
   worldSignature = currentWorldSignature();
+  renderChecks();
 }
 
 function setWorldScope(scope) {
@@ -1710,6 +1880,106 @@ worldAdd.addEventListener("change", () => {
     addWorldProperty({ key: `custom-${createId()}`, label, value: "" }),
   );
 });
+
+
+// ---------- World hints ----------
+
+// Plain-language hints when the open map's conditions (its own values, else the world's) are far
+// from what life on Earth copes with, or do not fit the organisms on the map. They show under the
+// World section and in Worldbuilding checks. Thresholds and their sources: README, "World hints".
+const PLANET_WIDE = ["gravity", "dayLength", "yearLength", "axialTilt"];
+const LIGHTLESS = /\b(none|no light|dark|darkness|lightless|pitch[- ]black)\b|tidak ada|tanpa cahaya|gelap/i;
+const OTHER_ENERGY = /chemo|kemo|vent|mineral|geotherm|sulf|belerang|methan|metana|radio|hydrogen|hidrogen/i;
+const worldHintList = document.querySelector("#world-hints");
+
+// Numbers in a typed value, in order. "0,8" is 0.8; with thousands, "40,000" and "40.000" are 40000.
+// A dash between numbers ("10-30 °C") is a range, not a minus sign.
+function numbersIn(text, { thousands = false } = {}) {
+  const pattern = thousands ? /(^|[^\d.,])([-−]?)(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)/g : /(^|[^\d.,])([-−]?)(\d+(?:[.,]\d+)?)/g;
+  const values = [];
+  for (const match of String(text || "").matchAll(pattern)) {
+    const digits = thousands && /[.,]\d{3}$/.test(match[3]) && /^\d{1,3}([.,]\d{3})+$/.test(match[3]) ? match[3].replace(/[.,]/g, "") : match[3].replace(",", ".");
+    const negative = match[2] && !/\d\s*$/.test(match[1]);
+    values.push((negative ? -1 : 1) * Number(digits));
+  }
+  return values.filter((value) => Number.isFinite(value));
+}
+
+function oxygenPercent(text) {
+  const [value] = numbersIn(text);
+  if (value === undefined) return null;
+  return /ppm/i.test(text) ? value / 10000 : value;
+}
+
+function carbonDioxidePpm(text) {
+  const [value] = numbersIn(text, { thousands: true });
+  if (value === undefined) return null;
+  return /%/.test(text) ? value * 10000 : value;
+}
+
+function temperaturesC(text) {
+  const values = numbersIn(text);
+  if (/°\s*F\b|\bfahrenheit/i.test(text)) return values.map((value) => ((value - 32) * 5) / 9);
+  if (/(^|[\d\s])K\b|kelvin/i.test(text) && !/°/.test(text)) return values.map((value) => value - 273.15);
+  return values;
+}
+
+// The open map's conditions: its own values, else the world's.
+function effectiveConditions() {
+  const values = {};
+  [...worldSheet().properties, ...habitatSheet().properties].forEach((property) => {
+    if (property.value.trim()) values[property.key] = property.value.trim();
+  });
+  return values;
+}
+
+function worldHints() {
+  const world = worldSheet();
+  const habitat = habitatSheet();
+  const filled = (sheet) => sheet.description.trim() || sheet.properties.some((property) => property.value.trim());
+  if (!filled(world) && !filled(habitat)) return [t("hintWorldEmpty")];
+  const values = effectiveConditions();
+  const hints = [];
+
+  const oxygen = oxygenPercent(values.oxygen);
+  if (oxygen !== null && oxygen < 16) hints.push(t("hintOxygenLow", { value: values.oxygen }));
+  if (oxygen !== null && oxygen > 25) hints.push(t("hintOxygenHigh", { value: values.oxygen }));
+
+  const carbonDioxide = carbonDioxidePpm(values.carbonDioxide);
+  if (carbonDioxide !== null && carbonDioxide >= 40000) hints.push(t("hintCarbonDioxide", { value: values.carbonDioxide }));
+
+  const temperatures = temperaturesC(values.temperature);
+  if (temperatures.length) {
+    const average = temperatures.reduce((sum, value) => sum + value, 0) / temperatures.length;
+    if (average > 50) hints.push(t("hintHot", { value: values.temperature }));
+    if (Math.max(...temperatures) < 0) hints.push(t("hintFrozen", { value: values.temperature }));
+  }
+
+  const [dissolved] = /%/.test(values.dissolvedOxygen || "") ? [] : numbersIn(values.dissolvedOxygen);
+  const animals = state.organisms.filter((organism) => !["producer", "decomposer"].includes(organism.role));
+  if (dissolved !== undefined && dissolved < 2 && animals.length) hints.push(t("hintHypoxic", { value: values.dissolvedOxygen }));
+
+  if (values.light && LIGHTLESS.test(values.light)) {
+    const producers = state.organisms.filter((organism) => organism.role === "producer" && !OTHER_ENERGY.test(`${organism.name} ${organism.notes}`));
+    if (producers.length) hints.push(t("hintLightless", { names: producers.map((organism) => organism.name).join(", ") }));
+  }
+
+  PLANET_WIDE.forEach((key) => {
+    const own = habitat.properties.find((property) => property.key === key);
+    const shared = world.properties.find((property) => property.key === key);
+    if (own && shared && own.value.trim() && shared.value.trim() && own.value.trim() !== shared.value.trim()) {
+      hints.push(t("hintPlanetWide", { name: propertyName(own) }));
+    }
+  });
+  return hints;
+}
+
+function renderWorldHints() {
+  const hints = activeProject() && activeMap() ? worldHints() : [];
+  worldHintList.innerHTML = hints.map((hint) => `<li>${escapeHtml(hint)}</li>`).join("");
+  worldHintList.hidden = !hints.length;
+  return hints;
+}
 
 // ---------- Maps ----------
 

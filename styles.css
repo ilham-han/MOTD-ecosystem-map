@@ -882,8 +882,33 @@ button:hover,
   touch-action: none;
 }
 
-.canvas-wrap:active {
+/* Grabbing cursor only during a real pan or move, not on every press (buttons, windows). */
+.canvas-wrap.is-panning,
+.canvas-wrap.is-panning .node,
+.canvas-wrap.is-dragging,
+.canvas-wrap.is-dragging .node {
   cursor: grabbing;
+}
+
+/* Guides that show what a moving organism lines up with. */
+.align-guide {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(241, 183, 73, 0.9);
+}
+
+.align-guide-x {
+  top: 0;
+  width: 2px;
+  height: 2200px;
+  margin-left: -1px;
+}
+
+.align-guide-y {
+  left: 0;
+  width: 3200px;
+  height: 2px;
+  margin-top: -1px;
 }
 
 #map-canvas,
@@ -901,6 +926,8 @@ button:hover,
   position: absolute;
   left: 0;
   top: 0;
+  /* its own layer: panning and zooming move it without repainting the cards */
+  will-change: transform;
   width: 3200px;
   height: 2200px;
   transform-origin: 0 0;
@@ -939,7 +966,10 @@ button:hover,
   border: 1px solid rgba(255, 250, 240, 0.28);
 }
 
-.node:active {
+/* The card being moved stays on top and drops its heavy shadow while moving, for a smoother drag. */
+.node.dragging {
+  z-index: 2;
+  box-shadow: 0 6px 18px rgba(9, 14, 10, 0.3);
   cursor: grabbing;
 }
 
@@ -1149,6 +1179,39 @@ button:hover,
 .checks li.good {
   color: #214f32;
   background: #e2f0dc;
+}
+
+/* Hints from the World section: in the checks window and under the World section. */
+.checks li.world-hint,
+.world-hints li {
+  color: #4a3a12;
+  background: #f7e7b4;
+}
+
+.hint-tag {
+  display: inline-block;
+  margin-inline-end: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: #fff8ea;
+  background: #8a6a1f;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.world-hints {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.world-hints li {
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 @media (max-width: 1080px) {

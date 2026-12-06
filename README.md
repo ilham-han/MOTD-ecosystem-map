@@ -23,7 +23,7 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 - Describe what each world is like (oxygen, gravity, temperature, light, terrain…) in the **World** section, with Earth values for comparison, and what is different in each map.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
-- Drag nodes around the map to arrange your ecosystem, or let **Tidy map** line them up by role with fewer crossing lines.
+- Drag organisms around the map to arrange your ecosystem (they snap into line with each other), or let **Tidy map** line them up by role with fewer crossing lines.
 - Click an organism to edit it in its own window.
 - Add creature images. They are shrunk to at most 1024 px (WebP) before saving, so storage and sync stay small.
 - Start a new project from a template, or add a template's maps to the open project with **Template** (for now: *The World of Ant*). More templates can be added in `templates.js`.
@@ -125,11 +125,40 @@ files. The Earth values come from:
 To change a suggestion, edit `WORLD_PRESETS` in `app.js` and its `prop_…` / `earth_…` texts in
 `i18n.js`.
 
+### World hints
+
+Under the World section, and in **Worldbuilding checks** with a **World** tag, the app gives hints
+when the open map's conditions (its own value, else the world's) are far from what life on Earth
+copes with, or do not fit its organisms. They are hints, not rules: a speculative world may break
+them on purpose, but then it is worth saying how. Numbers are read from what you type
+("30%", "0,8 g", "10–30 °C", "140 °F", "40.000 ppm"); text the app cannot read gives no hint.
+
+| Hint when | Why | Source |
+| --- | --- | --- |
+| Oxygen below 16% | Plant material hardly ignites; fire is greatly suppressed below about 18.5% and needs at least about 15% | [Belcher & McElwain's ignition experiments (summary on PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC3012516), [Vitali et al. 2022, Nature Communications](https://www.nature.com/articles/s41467-022-35081-z) |
+| Oxygen above 25% | Fires start more easily; the upper limit for forests is uncertain, between 25 and 35% or higher | [Vitali et al. 2022](https://www.nature.com/articles/s41467-022-35081-z) |
+| CO₂ from 4% (40,000 ppm) | Immediately dangerous to life or health for humans (NIOSH IDLH) | [NIOSH IDLH: carbon dioxide](https://www.cdc.gov/niosh/idlh/124389.html) |
+| Temperature averaging above 50 °C | Long treated as the upper limit for animals (the Pompeii worm dies at 50–55 °C); microbes grow up to 122 °C | [Ravaux et al. 2013, PLOS ONE](https://pmc.ncbi.nlm.nih.gov/articles/PMC3667023) |
+| Temperature always below 0 °C | Fresh water freezes at 0 °C | |
+| Dissolved oxygen below 2 mg/L (with animals on the map) | NOAA's threshold for hypoxia ("dead zone"), too little oxygen for most aquatic life | [NOAA: what is a dead zone?](https://oceanservice.noaa.gov/facts/deadzone.html), [NOAA AOML: hypoxia](https://www.aoml.noaa.gov/ocd/ocdweb/ESR_GOMIEA/hypoxia.html) |
+| No light, and a producer whose name or notes name no other energy source (chemosynthesis, vents, minerals, sulfur…) | Food webs without light run on chemosynthesis, as at hydrothermal vents | [NOAA Ocean Exploration: chemosynthesis](https://oceanexplorer.noaa.gov/edu/materials/chemosynthesis-fact-sheet.pdf) |
+| A map's gravity, day length, year length or axial tilt differs from the world's | These are the same everywhere on one planet | |
+| Nothing filled in yet | A reminder that the World section exists | |
+
+The checks are in `worldHints()` in `app.js`; the texts are the `hint…` keys in `i18n.js`.
+
 ## Layout
 
 - The menu on the left has five sections (Projects, World, Ecosystem map, Add organism, Add relationship);
   each folds open or closed when you click its title. The app remembers which sections are open.
 - **« Hide menu** hides the menu so the canvas fills the screen; **» Menu** on the canvas brings it back.
+- **Moving and panning** never mix: pressing on an organism and dragging moves only that
+  organism; pressing on the empty map and dragging only pans (the middle mouse button pans too).
+  Nothing happens until the pointer has moved a few pixels, so a click stays a click. While you
+  move an organism it snaps into line with others (same column, or the same top, middle or bottom)
+  and a yellow guide shows what it lines up with; hold `Alt` to place it freely. Near the edge of
+  the canvas the map scrolls along, so an organism can go anywhere in one move. One move is one
+  undo step.
 - Click an organism to open its window (name, role, notes, image, **Save**, **Delete**). Close it with
   **×** or `Esc`; dragging an organism does not open it. On phones it slides up from the bottom.
 - **View** (top bar) switches on or off, like the View menu of a word processor:
