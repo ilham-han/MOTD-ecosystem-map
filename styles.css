@@ -257,6 +257,123 @@ button:hover,
   font-weight: 600;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+.crumb {
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.map-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 24px 0;
+  overflow-x: auto;
+  border-bottom: 1px solid rgba(243, 239, 227, 0.13);
+}
+
+.map-tab {
+  flex: 0 0 auto;
+  max-width: 220px;
+  padding: 8px 14px;
+  overflow: hidden;
+  color: rgba(247, 240, 221, 0.82);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: rgba(243, 239, 227, 0.08);
+  border: 1px solid rgba(243, 239, 227, 0.16);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+
+.map-tab.active {
+  color: #172018;
+  background: #f3efe3;
+}
+
+.map-tab-new {
+  color: #f1b749;
+  background: transparent;
+  border-style: dashed;
+}
+
+.sync-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #f7f0dd;
+  background: rgba(243, 239, 227, 0.1);
+  border-color: rgba(243, 239, 227, 0.24);
+}
+
+.sync-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8c8c80;
+}
+
+.sync-button[data-status="synced"] .sync-dot {
+  background: #6cc46a;
+}
+
+.sync-button[data-status="syncing"] .sync-dot,
+.sync-button[data-status="pending"] .sync-dot {
+  background: #f1b749;
+}
+
+.sync-button[data-status="error"] .sync-dot {
+  background: #e0584d;
+}
+
+.sync-button[data-status="offline"] .sync-dot,
+.sync-button[data-status="signedOut"] .sync-dot {
+  background: #c9c2ae;
+}
+
+.sync-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px;
+  color: inherit;
+  background: #fffdf7;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.sync-dialog::backdrop {
+  background: rgba(17, 23, 17, 0.6);
+}
+
+.sync-dialog h2 {
+  margin-bottom: 10px;
+}
+
+.sync-dialog form,
+.sync-dialog #sync-account {
+  display: grid;
+  gap: 10px;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.error-text {
+  color: #a8322a;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.error-text:empty {
+  display: none;
+}
+
 .full-width {
   width: 100%;
   margin-top: 8px;
@@ -276,7 +393,7 @@ button:hover,
 
 .workspace {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto 1fr;
   min-width: 0;
   background:
     radial-gradient(circle at 20% 15%, rgba(204, 156, 73, 0.2), transparent 26%),
@@ -658,6 +775,14 @@ button:hover,
   .language-picker select {
     flex: 1;
     min-width: 0;
+  }
+
+  .map-tabs {
+    padding-inline: 16px;
+  }
+
+  .sync-button {
+    justify-content: center;
   }
 
   .mode-switch {

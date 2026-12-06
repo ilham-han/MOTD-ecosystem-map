@@ -37,21 +37,39 @@
             <input id="project-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
           </label>
           <div class="button-row">
-            <button id="new-project" class="primary" type="button" data-i18n="newProject">New world</button>
-            <button id="seed-world" type="button" data-i18n="newFromTemplate">New from Ant World</button>
+            <button id="new-project" class="primary" type="button" data-i18n="newProject">New project</button>
+            <button id="seed-world" type="button" data-i18n="newFromTemplate">Ant World example</button>
           </div>
           <div class="button-row">
             <button id="duplicate-project" type="button" data-i18n="duplicateProject">Duplicate</button>
             <button id="delete-project" class="danger" type="button" data-i18n="deleteProject">Delete project</button>
           </div>
           <div class="button-row">
-            <button id="export-world" type="button" data-i18n="exportJson">Export JSON</button>
+            <button id="export-world" type="button" data-i18n="exportProject">Export project</button>
             <label class="file-button">
-              <span data-i18n="importJson">Import JSON</span>
-              <input id="import-world" type="file" accept="application/json,.json" />
+              <span data-i18n="importProject">Import project</span>
+              <input id="import-project" type="file" accept="application/json,.json" />
             </label>
           </div>
-          <button id="clear-world" class="full-width" type="button" data-i18n="clearMap">Clear map</button>
+        </section>
+
+        <section class="panel map-panel">
+          <h2 data-i18n="mapPanel">Ecosystem map</h2>
+          <label>
+            <span data-i18n="mapName">Map name</span>
+            <input id="map-name" type="text" dir="auto" maxlength="120" autocomplete="off" />
+          </label>
+          <div class="button-row">
+            <button id="duplicate-map" type="button" data-i18n="duplicateMap">Duplicate map</button>
+            <button id="delete-map" class="danger" type="button" data-i18n="deleteMap">Delete map</button>
+          </div>
+          <div class="button-row">
+            <label class="file-button">
+              <span data-i18n="importMap">Import map</span>
+              <input id="import-map" type="file" accept="application/json,.json" />
+            </label>
+            <button id="clear-world" type="button" data-i18n="clearMap">Clear map</button>
+          </div>
         </section>
 
         <section class="panel">
@@ -115,10 +133,15 @@
       <main class="workspace">
         <header class="topbar">
           <div>
-            <h2 id="project-title" dir="auto"></h2>
+            <p id="project-crumb" class="crumb" dir="auto"></p>
+            <h2 id="map-title" dir="auto"></h2>
             <p id="map-summary">Start with organisms, then connect predator, prey, parasite, and symbiote relationships.</p>
           </div>
           <div class="topbar-controls">
+            <button id="sync-button" class="sync-button" type="button" data-status="off">
+              <span class="sync-dot" aria-hidden="true"></span>
+              <span id="sync-label">Sync off</span>
+            </button>
             <label class="language-picker">
               <span data-i18n="language">Language</span>
               <select id="language-select"></select>
@@ -132,6 +155,8 @@
             </div>
           </div>
         </header>
+
+        <nav id="map-tabs" class="map-tabs" data-i18n-aria-label="mapTabs" aria-label="Maps in this project"></nav>
 
         <section id="canvas-viewport" class="canvas-wrap" data-i18n-aria-label="canvasLabel" aria-label="Ecosystem map canvas">
           <div id="map-stage">
@@ -200,8 +225,48 @@
       </aside>
     </div>
 
+    <dialog id="sync-dialog" class="sync-dialog" aria-labelledby="sync-title">
+      <h2 id="sync-title" data-i18n="syncTitle">Cloud sync</h2>
+      <p id="sync-not-configured" class="hint" data-i18n="syncNotConfigured">Sync is not set up for this site.</p>
+      <form id="sync-email-form" hidden>
+        <p class="hint" data-i18n="syncIntro">Sign in to keep your projects the same on every device.</p>
+        <p class="hint" data-i18n="syncOwnerOnly">Only accounts added by the site owner can sign in.</p>
+        <label>
+          <span data-i18n="email">Email</span>
+          <input id="sync-email" type="email" autocomplete="email" required />
+        </label>
+        <button class="primary" type="submit" data-i18n="sendLoginEmail">Send sign-in email</button>
+      </form>
+      <form id="sync-code-form" hidden>
+        <p id="sync-code-sent" class="hint"></p>
+        <label>
+          <span data-i18n="loginCode">Sign-in code</span>
+          <input id="sync-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required />
+        </label>
+        <div class="button-row">
+          <button class="primary" type="submit" data-i18n="signIn">Sign in</button>
+          <button id="sync-change-email" type="button" data-i18n="useAnotherEmail">Use another email</button>
+        </div>
+      </form>
+      <div id="sync-account" hidden>
+        <p id="sync-signed-in"></p>
+        <p id="sync-last" class="hint"></p>
+        <p id="sync-error-detail" class="error-text"></p>
+        <div class="button-row">
+          <button id="sync-now" class="primary" type="button" data-i18n="syncNow">Sync now</button>
+          <button id="sync-sign-out" type="button" data-i18n="signOut">Sign out</button>
+        </div>
+        <p class="hint" data-i18n="signOutNote">Signing out keeps your projects on this device.</p>
+      </div>
+      <p id="sync-message" class="error-text" role="status"></p>
+      <button id="sync-close" class="full-width" type="button" data-i18n="close">Close</button>
+    </dialog>
+
     <script src="./i18n.js"></script>
     <script src="./storage.js"></script>
+    <script src="./images.js"></script>
+    <script src="./sync-config.js"></script>
+    <script src="./sync.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>

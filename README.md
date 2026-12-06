@@ -18,13 +18,16 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 
 ## What you can do
 
-- Keep several worldbuilding projects (worlds) side by side, and switch, rename, duplicate or delete them.
+- Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
+- Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with.
 - Drag nodes around the map to arrange your ecosystem.
 - Edit selected organisms in the right inspector.
+- Add creature images. They are shrunk to at most 1024 px (WebP) before saving, so storage and sync stay small.
 - Start a new project from the World of Ant example.
-- Export a project as JSON and import it again later. An import always becomes a new project.
+- Export a project (all its maps) as JSON and import it again later, or import a single map into the current project.
+- Optional cloud sync between your devices, see `SYNC_SETUP.md`.
 
 ## Languages
 
@@ -50,22 +53,39 @@ All text lives in `i18n.js`. English (`en`) is the reference.
 2. Add the language to `LANGUAGES` at the top of the file with its native name and `dir` (`"rtl"` for right-to-left scripts).
 3. Have a native speaker review it before publishing. A key missing in a language falls back to English, so a partial translation never breaks the page.
 
-## Projects and saving
+## Projects, maps and saving
 
-The **Projects** panel at the top of the left sidebar lists your worlds, most recently edited first.
+One **project** is one worldbuilding world. A project holds one or more **ecosystem maps**.
 
-- **New world** starts an empty map and puts the cursor in **Project name**.
-- **New from Ant World** starts a project from the example ecosystem.
-- **Duplicate** copies the current world, so you can try a variation without touching the original.
-- **Delete project** asks for confirmation. Deleting cannot be undone, so export first if you want a backup.
-- **Clear map** empties the current world. Undo (`Ctrl+Z` / `Cmd+Z`) brings it back while the project stays open; undo history resets when you switch projects.
+**Projects panel** (top of the left sidebar), most recently edited first:
 
-Projects are saved automatically in this browser with IndexedDB, which has room for creature images.
-If IndexedDB is not available, the app falls back to `localStorage` (about 5 MB in total).
-Saved projects belong to one browser on one site address: they do not sync between devices,
-browsers or domains. Use **Export JSON** to back up or move a world.
+- **New project** starts a project with one empty map and puts the cursor in **Project name**.
+- **Ant World example** starts a project from the example ecosystem.
+- **Duplicate** copies the whole project with all its maps.
+- **Delete project** asks for confirmation and deletes the project with all its maps.
+- **Export project** downloads all maps of the project as one JSON file (images included).
+  **Import project** turns such a file into a new project. Files from earlier versions also work.
 
-Maps saved by the earlier single-map version are moved into a project named "My first world" on first load.
+**Map tabs** (above the canvas) switch between the maps of the open project; **+ New map** adds one.
+The **Ecosystem map** panel renames, duplicates or deletes the open map, imports a map file into the
+project, or clears the map. Undo (`Ctrl+Z` / `Cmd+Z`) works per map, while that map stays open.
+
+Everything is saved automatically in this browser with IndexedDB (falling back to `localStorage`,
+about 5 MB, where IndexedDB is unavailable). Without cloud sync, saved projects belong to one browser
+on one site address. Use **Export project** to back up or move a world.
+
+Data from earlier versions is moved over on first load: each old project becomes a project with one
+"Main map", and a map from the single-map version becomes the project "My first world".
+
+## Cloud sync (optional)
+
+The sync button in the top bar keeps projects the same on all your devices once the site owner has
+set up a free Supabase project. It is off by default. Setup, security notes and free-plan limits:
+[`SYNC_SETUP.md`](SYNC_SETUP.md).
+
+- Changes are saved in the browser first and uploaded a few seconds later, so the app works offline.
+- When the same map was changed on two devices, the most recent save wins for that map.
+- Only accounts created by the site owner can sign in (email code, no password).
 
 ## Good next features
 

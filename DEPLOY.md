@@ -1,6 +1,8 @@
 # Deploy MOTD Ecosystem Map
 
-The app is a static site: `index.html`, `styles.css`, `app.js`, `i18n.js`, `storage.js` and `site.webmanifest`.
+The app is a static site: `index.html`, `styles.css`, `app.js`, `i18n.js`, `storage.js`, `images.js`,
+`sync.js`, `sync-config.js`, the `vendor/` folder and `site.webmanifest`.
+(`supabase/` holds the database setup for cloud sync and is not needed by the site itself.)
 There is no build step and no server code, so any static host works. Upload the files as they are,
 with `index.html` at the root.
 
@@ -9,7 +11,9 @@ Pick one of the three options below. GitHub Pages is the simplest because the co
 > **Before you switch hosts or domains:** projects are saved in the visitor's browser (IndexedDB),
 > and browsers keep that storage separate for every domain. A map made on
 > `ilham-han.github.io` will not appear on `motd.co.id` or on a Netlify/Vercel address.
-> Use **Export JSON** on the old address and **Import JSON** on the new one to move each project.
+> Use **Export project** on the old address and **Import project** on the new one to move each project,
+> or switch on cloud sync (`SYNC_SETUP.md`): synced projects appear on every address where you sign in.
+> With sync, add every address to Supabase's redirect URLs (step 4 of `SYNC_SETUP.md`).
 
 ## Option 1: GitHub Pages (recommended)
 
@@ -65,5 +69,6 @@ Docs: [Import an existing project](https://vercel.com/docs/getting-started-with-
 ## After deploying
 
 - Open the live address and check that the **Language** menu switches between English and Bahasa Indonesia.
+- If cloud sync is set up, click the sync button, sign in and check that it shows **Synced**.
 - Share a direct link to a language with `?lang=`, for example
   `https://ilham-han.github.io/MOTD-ecosystem-map/?lang=id`.
