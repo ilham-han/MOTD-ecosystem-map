@@ -160,10 +160,20 @@ Numbers are read from what you type ("30%", "0,8 g", "10–30 °C", "140 °F", "
 | Temperature averaging above 50 °C | Long treated as the upper limit for animals (the Pompeii worm dies at 50–55 °C); microbes grow up to 122 °C | [Ravaux et al. 2013, PLOS ONE](https://pmc.ncbi.nlm.nih.gov/articles/PMC3667023) |
 | Temperature always below 0 °C | Fresh water freezes at 0 °C | |
 | Dissolved oxygen below 2 mg/L (with animals on the map) | NOAA's threshold for hypoxia ("dead zone"), too little oxygen for most aquatic life | [NOAA: what is a dead zone?](https://oceanservice.noaa.gov/facts/deadzone.html), [NOAA AOML: hypoxia](https://www.aoml.noaa.gov/ocd/ocdweb/ESR_GOMIEA/hypoxia.html) |
-| No light (Light source starts with "none" / "tidak ada", is just "dark" / "gelap", or says "no light", "total darkness", "pitch black", "tanpa cahaya", "gelap gulita"…; a passing "dark winters" does not count), no other energy source under Energy source, and a producer whose name or notes name none either (chemosynthesis, vents, minerals, sulfur, marine snow…). The hint names those producers | Food webs without light run on chemosynthesis, as at hydrothermal vents | [NOAA Ocean Exploration: chemosynthesis](https://oceanexplorer.noaa.gov/edu/materials/chemosynthesis-fact-sheet.pdf) |
-| The only light is bioluminescence (no sun, star or moon named), with the same energy-source conditions | Bioluminescence is light from a chemical reaction inside the organism, powered by its own chemical energy, so it cannot feed producers | [NOAA Ocean Exploration: bioluminescence](https://oceanexplorer.noaa.gov/edu/materials/bioluminescence-fact-sheet.pdf) |
+| The light source cannot power photosynthesis (see the list below), Energy source names no other energy, and a producer's name or notes name none either. The hint names those producers | Photosynthesis, the usual base of a food web, runs on starlight: plants use light of 400–700 nm | [Photosynthetically active radiation](https://en.wikipedia.org/wiki/Photosynthetically_active_radiation) |
+| ↳ No light ("none", "tidak ada", just "dark" / "gelap", "total darkness", "gelap gulita"…; a passing "dark winters" does not count) | Food webs in the dark run on chemosynthesis, as at hydrothermal vents, or on food from outside, as in caves (bat guano, plant debris) | [NOAA Ocean Exploration: chemosynthesis](https://oceanexplorer.noaa.gov/edu/materials/chemosynthesis-fact-sheet.pdf), [Bracken Bat Cave food web study](https://digital.library.txstate.edu/handle/10877/2514) |
+| ↳ Only bioluminescence (also glowing fungi, fireflies) | Light made by a chemical reaction in the organism, from its own chemical energy: no new energy | [NOAA Ocean Exploration: bioluminescence](https://oceanexplorer.noaa.gov/edu/materials/bioluminescence-fact-sheet.pdf) |
+| ↳ Only moonlight | Full moon about 0.05–0.3 lux against about 100,000 lux of sunlight | [Orders of magnitude (illuminance)](https://en.wikipedia.org/wiki/Orders_of_magnitude_(illuminance)) |
+| ↳ Only the glow of lava, fire or vents | Faint and mostly infrared; GSB1, a bacterium from a deep-sea vent, is the first organism known to photosynthesise with geothermal light | [Beatty et al. 2005, PNAS](https://pmc.ncbi.nlm.nih.gov/articles/PMC1166624) |
+| ↳ Only glowing crystals, minerals or aurora | Far dimmer than sunlight | |
 | A map's gravity, day length, year length or axial tilt differs from the world's (older maps only) | These are the same everywhere on one planet | |
 | Nothing filled in yet | A reminder that the World section exists | |
+
+Light that names a sun or star ("sun", "red dwarf", "matahari", "bintang") counts as usable, also next to
+other light ("dim red sun and bioluminescent fungi"). Energy that is not light: chemosynthesis, vents,
+minerals, sulfur, methane, hydrogen, or food from outside (marine snow, carrion, whale fall, guano,
+dung, leaf litter, detritus, "washed in", "from above", and their Indonesian words). The patterns are
+`STAR_LIGHT`, `LIGHT_KINDS` and `OTHER_ENERGY` in `app.js`.
 
 The checks are in `worldHints()` in `app.js`; the texts are the `hint…` keys in `i18n.js`.
 

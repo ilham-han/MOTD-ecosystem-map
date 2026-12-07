@@ -1893,11 +1893,37 @@ const LIGHTLESS = new RegExp(
   ].join("|"),
   "i",
 );
-// Light only from living things: bioluminescence is made from the organism's own chemical energy,
-// so it cannot feed producers. Counts only when no outside light (a sun, star, moon) is named.
-const BIOLUMINESCENT = /biolumin/i;
-const OUTSIDE_LIGHT = /\b(sun|suns|sunlight|daylight|star|stars|starlight|dwarf|moon|moonlight)\b|matahari|bintang|bulan|siang/i;
-const OTHER_ENERGY = /chemo|kemo|vent|mineral|geotherm|sulf|belerang|methan|metana|radio|hydrogen|hidrogen|marine snow|salju laut|detrit|sinking|tenggelam/i;
+// Light is checked by what it does for photosynthesis, the usual base of a food web. Light from a
+// star (any sun) feeds producers. Other light does not: moonlight is too dim, bioluminescence
+// adds no new energy, the glow of hot rock or of crystals is too faint. Sources: README, "Hints".
+const STAR_LIGHT = /\b(suns?|sunlight|sunshine|sunny|daylight|stars?|starlight|(red|brown|white|yellow|orange|blue) (dwarf|giant))\b|matahari|siang hari|bintang/i;
+const LIGHT_KINDS = [
+  ["bio", /biolumin|firefl|glow[- ]?worm|glowing (fungi|fungus|mushrooms?|moss|algae|plankton)|jamur bercahaya|kunang/i],
+  ["moon", /\bmoon(s|light|lit)?\b|cahaya bulan|sinar bulan|bulan purnama/i],
+  ["heat", /lava|magma|volcan|vulkan|\bfires?\b|\bflames?\b|incandesc|\bapi\b|pijar|hydrothermal|geothermal|\bvents?\b|ventilasi|panas bumi/i],
+  ["glow", /glow|crystal|kristal|aurora|phosphor|fosfor|radioactiv|radioaktif|pendar|lumines/i],
+];
+
+// "none", "bio", "moon", "heat" or "glow" when the light cannot feed producers; null when it can,
+// or when the text does not say.
+function lightKind(text) {
+  if (!text || STAR_LIGHT.test(text)) return null;
+  const found = LIGHT_KINDS.find(([, pattern]) => pattern.test(text));
+  if (found) return found[0];
+  return LIGHTLESS.test(text) ? "none" : null;
+}
+
+// Energy that does not come from light: chemosynthesis, or food from outside the ecosystem
+// (marine snow, carrion, guano, leaf litter...), as in the deep sea and in caves.
+const OTHER_ENERGY = new RegExp(
+  [
+    "chemo|kemo|\\bvents?\\b|ventilasi|hydrothermal|hidrotermal|mineral|geotherm|sulf|belerang|methan|metana|radio|hydrogen|hidrogen",
+    "marine snow|salju laut|detrit|sinking|tenggelam|carrion|bangkai|whale fall|leaf litter|serasah|daun gugur",
+    "guano|\\bdung\\b|kotoran|organic dust|debu organik|allochthon|alokton|plant debris|washed in|runoff",
+    "terbawa (air|arus|banjir)|from above|dari atas|from outside|dari luar",
+  ].join("|"),
+  "i",
+);
 
 // Numbers in a typed value, in order. "0,8" is 0.8; with thousands, "40,000" and "40.000" are 40000
 // (but "0.006" stays 0.006).
@@ -2026,12 +2052,11 @@ function worldHints() {
   const animals = state.organisms.filter((organism) => !["producer", "decomposer"].includes(organism.role));
   if (dissolved !== undefined && dissolved < 2 && animals.length) hint("hintHypoxic", "dissolvedOxygen");
 
-  const light = values.light || "";
-  const onlyLivingLight = BIOLUMINESCENT.test(light) && !OUTSIDE_LIGHT.test(light);
-  if ((LIGHTLESS.test(light) || onlyLivingLight) && !OTHER_ENERGY.test(values.energySource || "")) {
+  const kind = lightKind(values.light);
+  if (kind && !OTHER_ENERGY.test(values.energySource || "")) {
     const producers = state.organisms.filter((organism) => organism.role === "producer" && !OTHER_ENERGY.test(`${organism.name} ${organism.notes}`));
     const names = producers.map((organism) => organism.name).join(", ");
-    if (producers.length) hint(BIOLUMINESCENT.test(light) ? "hintBioluminescent" : "hintLightless", "light", { names });
+    if (producers.length) hint("hintLight", "light", { names, reason: t(`lightReason_${kind}`) });
   }
 
   PLANET_WIDE.forEach((key) => {
