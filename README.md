@@ -20,6 +20,7 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 
 - Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
+- Draw a **World map** of the whole world: paint biomes, generate one (Pangea, Continents, Archipelago, Island) or trace over your own map image, add names, cut out **regions** for more detail, and pin ecosystem maps where they live.
 - Describe the whole world (oxygen, gravity, day length, climate…) in the **World** section, with Earth values for comparison, and each map's own ecosystem (habitat type, energy source, light, water…) in the **Ecosystem map** section. Hints point out conditions that life as we know it would struggle with; each can be ignored.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
@@ -176,6 +177,39 @@ dung, leaf litter, detritus, "washed in", "from above", and their Indonesian wor
 `STAR_LIGHT`, `LIGHT_KINDS` and `OTHER_ENERGY` in `app.js`.
 
 The checks are in `worldHints()` in `app.js`; the texts are the `hint…` keys in `i18n.js`.
+
+## World map and regions
+
+The first tab, **🌍 World map**, shows the project's world as a map, one level above the ecosystem
+maps: **world map → region → ecosystem map**.
+
+- **Paint** with a biome brush (Alt+click picks the biome under the pointer), or **Fill** a connected
+  area. 14 biomes: ocean, lake, ice, tundra, boreal forest, temperate forest, temperate rainforest,
+  tropical rainforest, wetland, grassland, savanna, semi-arid, desert and mountains. The legend
+  lists the biomes on the map.
+- **Generate** makes a new world: *Pangea* (one supercontinent), *Continents*, *Archipelago*,
+  *Single island* or *Empty ocean*. Each click gives a different one; ↶ goes back. Land comes from
+  warped noise around a few centres; each land cell then gets a biome from a temperature (cooler
+  towards the poles and higher up) and a moisture value (wetter near coasts), roughly after the
+  Whittaker biome diagram, which places biomes by mean temperature and precipitation
+  ([Biome: Whittaker classification](https://en.wikipedia.org/wiki/Biome), [SERC Carleton: climate and biomes](https://serc.carleton.edu/eslabs/weather/4a.html)).
+  Mountains follow ridges. It is a quick start to paint over, not a climate model.
+- **Upload map image** puts your own map (drawn by hand or in another tool, up to 2048 px) under the
+  painted layer. **Painted layer** sets how much of the paint shows; at 0 only the image shows,
+  so you can keep your picture and still paint biomes over it for the pins.
+- **Label** adds a name on the map: drag to move, double-click to edit, right-click to remove.
+- **Region** (on the world map): drag a rectangle to make a more detailed map of that part. The
+  region starts as an enlarged copy of the world there, with wavier borders, the names inside it and
+  the matching part of the uploaded image, and is then painted on its own. Regions show as dashed
+  boxes on the world map; click one to open it, or pick it in the list at the left of the toolbar.
+- **Ecosystem pin**: click where an ecosystem lives and choose one of the project's ecosystem maps,
+  or make a new one. Its **habitat type** is filled in from the biome under the pin (and its
+  **location** from the region), where those are still empty. Click a pin to open its ecosystem.
+  A map has one pin per world or region map.
+- Drag (or the middle mouse button) moves the map, the wheel zooms, ↶ / Ctrl+Z undoes.
+
+The world map is saved in the project (as `atlas`), synced, copied by **Duplicate project** and kept
+in exported files (images inline, pins by map position). The code is in `atlas.js`.
 
 ## Layout
 

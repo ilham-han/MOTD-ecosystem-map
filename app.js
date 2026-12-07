@@ -219,6 +219,7 @@ function render() {
     ? t("mapSummary", { organisms: I18N.formatNumber(state.organisms.length), links: I18N.formatNumber(state.links.length) })
     : t("mapIntro");
   save();
+  if (typeof Atlas !== "undefined") Atlas.refresh();
 }
 
 function renderNodes() {
@@ -424,8 +425,14 @@ function renderMapTabs() {
       return `<button type="button" class="map-tab${active ? " active" : ""}" data-map-id="${escapeHtml(item.id)}" aria-current="${active}" dir="auto">${escapeHtml(displayName(item.name, "mainMapName"))}</button>`;
     })
     .join("");
-  mapTabs.innerHTML = `${tabs}<button type="button" class="map-tab map-tab-new" id="new-map">+ ${escapeHtml(t("newMap"))}</button>`;
-  if (!map) return;
+  const atlasOpen = typeof Atlas !== "undefined" && Atlas.isOpen();
+  const atlasTab = `<button type="button" class="map-tab atlas-tab${atlasOpen ? " active" : ""}" data-atlas-tab aria-current="${atlasOpen}"><span aria-hidden="true">🌍</span> ${escapeHtml(t("atlasWorld"))}</button>`;
+  mapTabs.innerHTML = `${atlasTab}${tabs}<button type="button" class="map-tab map-tab-new" id="new-map">+ ${escapeHtml(t("newMap"))}</button>`;
+  if (atlasOpen) mapTabs.querySelectorAll("[data-map-id]").forEach((tab) => {
+    tab.classList.remove("active");
+    tab.setAttribute("aria-current", "false");
+  });
+  if (!map || atlasOpen) return;
   mapTitle.textContent = displayName(map.name, "mainMapName");
   document.title = `${displayName(map.name, "mainMapName")} · ${displayName(project.name, "untitledProject")} · MOTD Ecosystem Map`;
 }
@@ -1342,9 +1349,20 @@ document.querySelector("#duplicate-project").addEventListener("click", () => {
   const project = activeProject();
   if (!project) return;
   save();
-  const maps = mapsOf(project.id).map((map) => ({ name: map.name, data: cloneMapData(map.data) }));
-  createProject(t("copyName", { name: project.name }), maps, JSON.parse(JSON.stringify(worldSheet(project))));
+  const sourceMaps = mapsOf(project.id);
+  const maps = sourceMaps.map((map) => ({ name: map.name, data: cloneMapData(map.data) }));
+  const atlas = Atlas.copyAtlas(project, sourceMaps);
+  const copy = createProject(t("copyName", { name: project.name }), maps, JSON.parse(JSON.stringify(worldSheet(project))));
+  attachAtlas(copy, atlas);
 });
+
+// Puts a world map from a file or a copy on a new project, with its pins on the new maps.
+async function attachAtlas(project, atlas) {
+  if (!project || !atlas) return;
+  project.data.atlas = await Atlas.importAtlas(atlas, mapsOf(project.id).map((map) => map.id));
+  markChanged(project);
+  render();
+}
 
 document.querySelector("#delete-project").addEventListener("click", () => {
   const project = activeProject();
@@ -1367,6 +1385,7 @@ document.querySelector("#export-world").addEventListener("click", () => {
     name: project.name,
     exportedAt: new Date().toISOString(),
     world: worldSheet(project),
+    atlas: Atlas.exportAtlas(project, mapsOf(project.id)),
     maps: mapsOf(project.id).map(exportMap),
   };
   download(`${slugify(project.name) || "motd-project"}.json`, file);
@@ -1377,7 +1396,8 @@ document.querySelector("#import-project").addEventListener("change", async (even
   if (!parsed) return;
   const maps = [];
   for (const map of parsed.maps) maps.push({ name: map.name, data: await internalizeImages(map.data, map.legacy) });
-  createProject(parsed.name, maps, parsed.world);
+  const project = createProject(parsed.name, maps, parsed.world);
+  await attachAtlas(project, parsed.atlas);
 });
 
 function createProject(name, maps, world) {
@@ -2086,8 +2106,16 @@ mapTabs.addEventListener("click", (event) => {
     askName({ title: t("newMap"), label: t("mapName"), value: suggested, button: t("create") }, (name) => addMap(name));
     return;
   }
+  if (event.target.closest("[data-atlas-tab]")) {
+    Atlas.open();
+    return;
+  }
   const tab = event.target.closest("[data-map-id]");
-  if (tab && tab.dataset.mapId !== activeMapId) openMap(tab.dataset.mapId);
+  if (!tab) return;
+  if (Atlas.isOpen()) {
+    Atlas.close();
+    openMap(tab.dataset.mapId);
+  } else if (tab.dataset.mapId !== activeMapId) openMap(tab.dataset.mapId);
 });
 
 // Double-click a tab to rename that map.
@@ -2203,7 +2231,7 @@ function parseImport(json, fallbackName) {
       legacy,
     }));
     if (!maps.length) return null;
-    return { name: text(json.name) || fallbackName || t("untitledProject"), maps, world: json.world };
+    return { name: text(json.name) || fallbackName || t("untitledProject"), maps, world: json.world, atlas: json.atlas };
   }
   if (isMap(json)) {
     return {

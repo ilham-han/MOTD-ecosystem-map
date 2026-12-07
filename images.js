@@ -1,7 +1,7 @@
 /*
  * MOTD Ecosystem Map — image compression
  *
- * Creature images are shrunk before they are stored, so many worlds fit in browser storage and
+ * Images are shrunk before they are stored, so many worlds fit in browser storage and
  * sync quickly: the longest side is limited to MAX_SIDE pixels and the picture is re-encoded as
  * WebP (JPEG where the browser cannot write WebP; PNG keeps transparency in that case).
  * A small image is kept as it is when re-encoding would not make it smaller.
@@ -33,15 +33,16 @@ const ImageTools = (() => {
     return match ? match[1] : "";
   }
 
-  // Accepts a File/Blob or a data URL. Resolves to a data URL.
-  async function compress(input) {
+  // Accepts a File/Blob or a data URL. Resolves to a data URL. World map pictures pass a larger
+  // maxSide (2048) than creature images.
+  async function compress(input, maxSide = MAX_SIDE) {
     const original = typeof input === "string" ? input : await readAsDataUrl(input);
     const image = await loadImage(original);
     const width = image.naturalWidth || image.width;
     const height = image.naturalHeight || image.height;
     if (!width || !height) throw new Error("Image has no size");
 
-    const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
+    const scale = Math.min(1, maxSide / Math.max(width, height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));

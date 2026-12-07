@@ -195,6 +195,19 @@
 
         <nav id="map-tabs" class="map-tabs" data-i18n-aria-label="mapTabs" aria-label="Maps in this project"></nav>
 
+        <section id="atlas-view" class="atlas-view" data-i18n-aria-label="atlasWorld" aria-label="World map" hidden>
+          <div id="atlas-toolbar" class="atlas-toolbar"></div>
+          <div id="atlas-viewport" class="atlas-viewport">
+            <div id="atlas-stage" class="atlas-stage">
+              <img id="atlas-image" class="atlas-image" alt="" draggable="false" hidden />
+              <canvas id="atlas-canvas" class="atlas-canvas"></canvas>
+              <div id="atlas-overlay" class="atlas-overlay"></div>
+            </div>
+            <p id="atlas-help" class="atlas-help"></p>
+            <div id="atlas-legend" class="atlas-legend" hidden></div>
+          </div>
+        </section>
+
         <section id="canvas-viewport" class="canvas-wrap" data-i18n-aria-label="canvasLabel" aria-label="Ecosystem map canvas">
           <button id="show-left" class="edge-toggle edge-left" type="button">» <span data-i18n="showLeft">Menu</span></button>
           <div id="map-stage">
@@ -343,6 +356,21 @@
       </form>
     </dialog>
 
+    <dialog id="atlas-pin-dialog" class="app-dialog" aria-labelledby="atlas-pin-title">
+      <h2 id="atlas-pin-title" data-i18n="pinTitle">Ecosystem on the map</h2>
+      <form>
+        <p id="atlas-pin-biome" class="hint"></p>
+        <label>
+          <span data-i18n="pinMap">Ecosystem map</span>
+          <select id="atlas-pin-map"></select>
+        </label>
+        <div class="button-row">
+          <button class="primary" type="submit" data-i18n="place">Place</button>
+          <button type="button" data-atlas-cancel data-i18n="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="tab-dialog" class="app-dialog" aria-labelledby="tab-title">
       <h2 id="tab-title" data-i18n="otherTabTitle">Open in another tab</h2>
       <p class="hint" data-i18n="otherTabText">This app is now in use in another tab.</p>
@@ -368,5 +396,6 @@
     <script src="./tabs.js"></script>
     <script src="./sync.js"></script>
     <script src="./app.js"></script>
+    <script src="./atlas.js"></script>
   </body>
 </html>
