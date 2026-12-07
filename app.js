@@ -1882,7 +1882,17 @@ function renderWorld(force = false) {
 // Ecosystem map), can be ignored there, and is listed in Worldbuilding checks. An ignored hint
 // comes back when its value changes. Thresholds and their sources: README, "World hints".
 const PLANET_WIDE = ["gravity", "dayLength", "yearLength", "axialTilt"];
-const LIGHTLESS = /\b(none|no light|dark|darkness|lightless|pitch[- ]black)\b|tidak ada|tanpa cahaya|gelap/i;
+// "No light at all": a value that starts with none / tidak ada, is only "dark" / "gelap", or says
+// so outright. A passing "dark" ("dark red dwarf", "dark winters", "hutan gelap") is not enough.
+const LIGHTLESS = new RegExp(
+  [
+    "^\\s*(none|nothing|no\\b|tidak ada|nihil)",
+    "^\\s*(dark|darkness|gelap)\\s*[.!]?\\s*$",
+    "\\b(no light|lightless|pitch[- ]black|(total|complete|permanent|eternal) darkness|always dark|never any light)\\b",
+    "tanpa cahaya|tidak ada cahaya|gelap (total|gulita|abadi)|selalu gelap",
+  ].join("|"),
+  "i",
+);
 const OTHER_ENERGY = /chemo|kemo|vent|mineral|geotherm|sulf|belerang|methan|metana|radio|hydrogen|hidrogen/i;
 
 // Numbers in a typed value, in order. "0,8" is 0.8; with thousands, "40,000" and "40.000" are 40000
