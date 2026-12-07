@@ -1893,7 +1893,11 @@ const LIGHTLESS = new RegExp(
   ].join("|"),
   "i",
 );
-const OTHER_ENERGY = /chemo|kemo|vent|mineral|geotherm|sulf|belerang|methan|metana|radio|hydrogen|hidrogen/i;
+// Light only from living things: bioluminescence is made from the organism's own chemical energy,
+// so it cannot feed producers. Counts only when no outside light (a sun, star, moon) is named.
+const BIOLUMINESCENT = /biolumin/i;
+const OUTSIDE_LIGHT = /\b(sun|suns|sunlight|daylight|star|stars|starlight|dwarf|moon|moonlight)\b|matahari|bintang|bulan|siang/i;
+const OTHER_ENERGY = /chemo|kemo|vent|mineral|geotherm|sulf|belerang|methan|metana|radio|hydrogen|hidrogen|marine snow|salju laut|detrit|sinking|tenggelam/i;
 
 // Numbers in a typed value, in order. "0,8" is 0.8; with thousands, "40,000" and "40.000" are 40000
 // (but "0.006" stays 0.006).
@@ -2022,9 +2026,12 @@ function worldHints() {
   const animals = state.organisms.filter((organism) => !["producer", "decomposer"].includes(organism.role));
   if (dissolved !== undefined && dissolved < 2 && animals.length) hint("hintHypoxic", "dissolvedOxygen");
 
-  if (values.light && LIGHTLESS.test(values.light) && !OTHER_ENERGY.test(values.energySource || "")) {
+  const light = values.light || "";
+  const onlyLivingLight = BIOLUMINESCENT.test(light) && !OUTSIDE_LIGHT.test(light);
+  if ((LIGHTLESS.test(light) || onlyLivingLight) && !OTHER_ENERGY.test(values.energySource || "")) {
     const producers = state.organisms.filter((organism) => organism.role === "producer" && !OTHER_ENERGY.test(`${organism.name} ${organism.notes}`));
-    if (producers.length) hint("hintLightless", "light", { names: producers.map((organism) => organism.name).join(", ") });
+    const names = producers.map((organism) => organism.name).join(", ");
+    if (producers.length) hint(BIOLUMINESCENT.test(light) ? "hintBioluminescent" : "hintLightless", "light", { names });
   }
 
   PLANET_WIDE.forEach((key) => {
