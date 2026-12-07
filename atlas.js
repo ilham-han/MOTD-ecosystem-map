@@ -1,17 +1,22 @@
 /*
  * MOTD Ecosystem Map — world map and region maps (the "atlas")
  *
- * A project can have one world map and any number of region maps cut from it. Each is a sheet:
- * a grid of biome cells painted by hand, made by a generator (Pangea, Continents, Archipelago,
- * Island) or traced over an uploaded image, with text labels and pins that open ecosystem maps.
- *   World map  ->  region (a more detailed map of part of the world)  ->  ecosystem map
- * Placing a pin fills in the ecosystem's habitat type from the biome under it.
+ * A project can have one world map and any number of region maps cut from it or from other
+ * regions. Each is a sheet: a grid of biome cells painted by hand, made by a generator (Pangea,
+ * Continents, Archipelago, Island) or read from the colours of an uploaded image, with text labels
+ * and pins that open ecosystem maps.
+ *   World map  ->  region  ->  smaller region …  ->  ecosystem map
+ * Placing a pin fills in the ecosystem's habitat type from the biome under it; biomeFor() gives
+ * the app the biome of a pinned ecosystem for its hints.
  *
  * Stored in the project record (project.data.atlas), so it syncs like the World section:
- *   { world: sheet, regions: [sheet] }
+ *   { world: sheet, regions: [sheet], biomeNames: { biomeKey: name } }
  *   sheet = { id, name, w, h, cells, labels: [{ id, x, y, text, size }], pins: [{ id, x, y, mapId }],
- *             imageId, paintOpacity, bounds? }     (x, y in cells; bounds: the region's part of the world)
+ *             imageId, paintOpacity, parentId?, bounds? }
+ *   (x, y in cells; a region is cut from its parent sheet, the world or another region, and bounds
+ *   is its part of the parent, in the parent's cells.)
  * cells is run-length text: "code*count.code*count…", code = index in BIOMES.
+ * biomeNames holds the project's own names for biomes ("Fungal marsh" for Wetland).
  */
 const Atlas = (() => {
   // Index = stored code: never reorder, only append.
@@ -142,12 +147,13 @@ const Atlas = (() => {
     if (typeof source.image === "string") result.image = source.image; // exported files only
     if (source.bounds && typeof source.bounds === "object") {
       result.bounds = {
-        x: clampNumber(source.bounds.x, 0, WORLD_W, 0),
-        y: clampNumber(source.bounds.y, 0, WORLD_H, 0),
-        w: clampNumber(source.bounds.w, 1, WORLD_W, 1),
-        h: clampNumber(source.bounds.h, 1, WORLD_H, 1),
+        x: clampNumber(source.bounds.x, 0, 400, 0),
+        y: clampNumber(source.bounds.y, 0, 300, 0),
+        w: clampNumber(source.bounds.w, 1, 400, 1),
+        h: clampNumber(source.bounds.h, 1, 300, 1),
       };
     }
+    if (typeof source.parentId === "string" && source.parentId) result.parentId = source.parentId;
     return result;
   }
 
@@ -160,14 +166,81 @@ const Atlas = (() => {
     const regions = (Array.isArray(source.regions) ? source.regions : [])
       .map((region) => normalizeSheet(region, { id: createId(), w: 120, h: 80 }))
       .filter((region) => !seen.has(region.id) && seen.add(region.id));
-    return { world, regions };
+    // A region's parent is the world or another region; a missing parent or a loop means the world.
+    const byId = new Map(regions.map((region) => [region.id, region]));
+    regions.forEach((region) => {
+      if (!byId.has(region.parentId)) region.parentId = "world";
+      const visited = new Set([region.id]);
+      let parent = region.parentId;
+      while (parent !== "world") {
+        if (visited.has(parent)) {
+          region.parentId = "world";
+          break;
+        }
+        visited.add(parent);
+        parent = byId.get(parent).parentId || "world";
+      }
+    });
+    const biomeNames = {};
+    const names = source.biomeNames && typeof source.biomeNames === "object" ? source.biomeNames : {};
+    BIOMES.forEach((biome) => {
+      const name = typeof names[biome.key] === "string" ? names[biome.key].trim().slice(0, 40) : "";
+      if (name) biomeNames[biome.key] = name;
+    });
+    return { world, regions, biomeNames };
+  }
+
+  // The biome's name in this project: its own name, else the translated one.
+  function biomeName(key, atlas = atlasOf()) {
+    return (atlas.biomeNames && atlas.biomeNames[key]) || t(`biome_${key}`);
+  }
+
+  function sheetById(id, atlas = atlasOf()) {
+    return id === "world" ? atlas.world : atlas.regions.find((region) => region.id === id) || null;
+  }
+
+  function childrenOf(id, atlas = atlasOf()) {
+    return atlas.regions.filter((region) => (region.parentId || "world") === id);
+  }
+
+  // The sheet and every region cut from it, at any depth.
+  function descendantsOf(id, atlas = atlasOf()) {
+    const found = [];
+    const walk = (parent) =>
+      childrenOf(parent, atlas).forEach((child) => {
+        found.push(child);
+        walk(child.id);
+      });
+    walk(id);
+    return found;
+  }
+
+  function depthOf(current, atlas = atlasOf()) {
+    let depth = 0;
+    let parent = current.id === "world" ? null : current.parentId || "world";
+    while (parent) {
+      depth += 1;
+      parent = parent === "world" ? null : (sheetById(parent, atlas) || {}).parentId || "world";
+    }
+    return depth;
+  }
+
+  // World › Region › Smaller region
+  function pathOf(current, atlas = atlasOf()) {
+    const names = [];
+    let at = current;
+    while (at && at.id !== "world") {
+      names.unshift(at.name);
+      at = sheetById(at.parentId || "world", atlas);
+    }
+    return [t("atlasWorld"), ...names];
   }
 
   function atlasOf(project = activeProject()) {
     if (!project) return normalizeAtlas(null);
     if (!project.data || typeof project.data !== "object") project.data = {};
     const before = project.data.atlas;
-    if (!before || !before.world || !Array.isArray(before.regions)) project.data.atlas = normalizeAtlas(before);
+    if (!before || !before.world || !Array.isArray(before.regions) || !before.biomeNames) project.data.atlas = normalizeAtlas(before);
     return project.data.atlas;
   }
 
@@ -196,7 +269,7 @@ const Atlas = (() => {
   }
 
   function snapshot(current = sheet()) {
-    return JSON.stringify({ cells: current.cells, labels: current.labels, pins: current.pins, imageId: current.imageId, paintOpacity: current.paintOpacity });
+    return JSON.stringify({ w: current.w, h: current.h, cells: current.cells, labels: current.labels, pins: current.pins, imageId: current.imageId, paintOpacity: current.paintOpacity });
   }
 
   function pushUndo(current = sheet()) {
@@ -211,7 +284,9 @@ const Atlas = (() => {
     const stack = undoStacks.get(current.id) || [];
     const previous = stack.pop();
     if (!previous) return;
+    const before = `${current.w}x${current.h}`;
     Object.assign(current, JSON.parse(previous));
+    if (before !== `${current.w}x${current.h}`) views.delete(current.id);
     changed();
     renderAll(true);
   }
@@ -498,19 +573,21 @@ const Atlas = (() => {
     return best;
   }
 
-  // A region map: the part of the world inside bounds, enlarged, with wavier borders for detail.
-  function regionCells(world, bounds, w, h, seed) {
-    const worldCells = cellsOf(world);
+  // A region map: the part of the parent sheet inside bounds, enlarged, with wavier borders for detail.
+  function regionCells(parent, bounds, w, h, seed) {
+    const parentCells = cellsOf(parent);
     const warp = noise(seed);
     const warp2 = noise(seed + 9);
+    // Over an uploaded image the borders stay where the image has them.
+    const amount = parent.imageId ? 0 : 1.6;
     const cells = new Uint8Array(w * h);
     for (let j = 0; j < h; j += 1) {
       for (let i = 0; i < w; i += 1) {
         const u = bounds.x + ((i + 0.5) / w) * bounds.w;
         const v = bounds.y + ((j + 0.5) / h) * bounds.h;
-        const du = (warp(u * 0.35, v * 0.35, 4) - 0.5) * 1.6;
-        const dv = (warp2(u * 0.35, v * 0.35, 4) - 0.5) * 1.6;
-        cells[j * w + i] = sampleSmooth(worldCells, world.w, world.h, u + du, v + dv);
+        const du = (warp(u * 0.35, v * 0.35, 4) - 0.5) * amount;
+        const dv = (warp2(u * 0.35, v * 0.35, 4) - 0.5) * amount;
+        cells[j * w + i] = sampleSmooth(parentCells, parent.w, parent.h, u + du, v + dv);
       }
     }
     return cells;
@@ -567,15 +644,13 @@ const Atlas = (() => {
     const current = sheet();
     const atlas = atlasOf();
     const parts = [];
-    if (current.id === "world") {
-      atlas.regions.forEach((region) => {
-        if (!region.bounds) return;
-        const { x, y, w, h } = region.bounds;
-        parts.push(
-          `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}</span></button>`,
-        );
-      });
-    }
+    childrenOf(current.id, atlas).forEach((region) => {
+      if (!region.bounds) return;
+      const { x, y, w, h } = region.bounds;
+      parts.push(
+        `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}</span></button>`,
+      );
+    });
     current.labels.forEach((label) => {
       parts.push(
         `<div class="atlas-label" data-label="${escapeHtml(label.id)}" dir="auto" style="left:${label.x * PX}px;top:${label.y * PX}px;font-size:${label.size * PX}px">${escapeHtml(label.text)}</div>`,
@@ -600,7 +675,10 @@ const Atlas = (() => {
     const used = BIOMES.map((biome, code) => ({ ...biome, code })).filter((biome) => biome.code !== OCEAN && counts[biome.code]);
     legendEl.hidden = !used.length;
     legendEl.innerHTML = `<strong>${escapeHtml(t("biomes"))}</strong>${used
-      .map((biome) => `<span><i style="background:rgb(${biome.color.join(",")})"></i>${escapeHtml(t(`biome_${biome.key}`))}</span>`)
+      .map(
+        (biome) =>
+          `<button type="button" class="atlas-legend-item" data-rename-biome="${biome.key}" title="${escapeHtml(t("renameBiome"))}"><i style="background:rgb(${biome.color.join(",")})"></i>${escapeHtml(biomeName(biome.key))}</button>`,
+      )
       .join("")}`;
   }
 
@@ -619,13 +697,22 @@ const Atlas = (() => {
     const atlas = atlasOf();
     const current = sheet();
     const inRegion = current.id !== "world";
-    const tools = TOOLS.filter(([key]) => key !== "region" || !inRegion);
-    if (!tools.some(([key]) => key === tool)) tool = "move";
+    const tools = TOOLS;
+    const parent = inRegion ? sheetById(current.parentId || "world", atlas) : null;
+    // Regions under their parent, indented by depth.
+    const options = [];
+    const addOptions = (id, depth) =>
+      childrenOf(id, atlas).forEach((region) => {
+        options.push(`<option value="${escapeHtml(region.id)}">${"\u00a0\u00a0".repeat(depth - 1)}› ${escapeHtml(region.name)}</option>`);
+        addOptions(region.id, depth + 1);
+      });
+    addOptions("world", 1);
     toolbar.innerHTML = `
       <div class="atlas-group">
+        ${parent ? `<button type="button" data-atlas="up" title="${escapeHtml(t("atlasUp", { name: parent.id === "world" ? t("atlasWorld") : parent.name }))}">↑</button>` : ""}
         <select data-atlas="sheet" aria-label="${escapeHtml(t("atlasSheet"))}">
           <option value="world">${escapeHtml(t("atlasWorld"))}</option>
-          ${atlas.regions.map((region) => `<option value="${escapeHtml(region.id)}">› ${escapeHtml(region.name)}</option>`).join("")}
+          ${options.join("")}
         </select>
         ${inRegion ? `<button type="button" data-atlas="rename-region">${escapeHtml(t("renameRegion"))}</button><button type="button" class="danger" data-atlas="delete-region">${escapeHtml(t("delete"))}</button>` : ""}
       </div>
@@ -639,9 +726,10 @@ const Atlas = (() => {
       </div>
       <div class="atlas-group" ${tool === "paint" || tool === "fill" ? "" : "hidden"}>
         <label>${escapeHtml(t("biome"))}
-          <select data-atlas="biome">${BIOMES.map((biome, code) => `<option value="${code}" ${code === brushCode ? "selected" : ""}>${escapeHtml(t(`biome_${biome.key}`))}</option>`).join("")}</select>
+          <select data-atlas="biome">${BIOMES.map((biome, code) => `<option value="${code}" ${code === brushCode ? "selected" : ""}>${escapeHtml(biomeName(biome.key, atlas))}</option>`).join("")}</select>
         </label>
         <span class="atlas-swatch" style="background:rgb(${BIOMES[brushCode].color.join(",")})"></span>
+        <button type="button" data-atlas="rename-biome" title="${escapeHtml(t("renameBiome"))}" aria-label="${escapeHtml(t("renameBiome"))}">✎</button>
         <label ${tool === "paint" ? "" : "hidden"}>${escapeHtml(t("brushSize"))}
           <input type="range" min="1" max="16" value="${brushSize}" data-atlas="brush" />
         </label>
@@ -654,6 +742,7 @@ const Atlas = (() => {
       </div>
       <div class="atlas-group">
         <label class="file-button"><span>${escapeHtml(t(current.imageId ? "replaceMapImage" : "uploadMapImage"))}</span><input type="file" accept="image/*" data-atlas="image" /></label>
+        ${current.imageId ? `<button type="button" data-atlas="from-image">${escapeHtml(t("biomesFromImage"))}</button>` : ""}
         ${current.imageId ? `<button type="button" data-atlas="remove-image">${escapeHtml(t("removeImage"))}</button>` : ""}
         ${current.imageId ? `<label>${escapeHtml(t("paintOpacity"))} <input type="range" min="0" max="100" value="${Math.round(current.paintOpacity * 100)}" data-atlas="opacity" /></label>` : ""}
       </div>
@@ -681,7 +770,7 @@ const Atlas = (() => {
 
   function renderAll(force = false) {
     if (!open || !activeProject()) return;
-    if (sheetId !== "world" && !atlasOf().regions.some((region) => region.id === sheetId)) sheetId = "world";
+    if (!sheetById(sheetId)) sheetId = "world";
     drawAll(force);
     renderImage();
     renderOverlay();
@@ -689,7 +778,7 @@ const Atlas = (() => {
     renderToolbar();
     applyView();
     const current = sheet();
-    document.querySelector("#map-title").textContent = current.id === "world" ? t("atlasWorld") : current.name;
+    document.querySelector("#map-title").textContent = pathOf(current).join(" › ");
     document.querySelector("#map-summary").textContent = t("atlasSummary");
   }
 
@@ -761,7 +850,7 @@ const Atlas = (() => {
   }
 
   function createRegion(rect) {
-    const world = atlasOf().world;
+    const world = sheet(); // the parent: the world or a region
     const bounds = {
       x: Math.max(0, Math.min(rect.x0, rect.x1)),
       y: Math.max(0, Math.min(rect.y0, rect.y1)),
@@ -777,9 +866,9 @@ const Atlas = (() => {
     const suggested = t("newRegionName", { count: atlasOf().regions.length + 1 });
     askName({ title: t("newRegionTitle"), label: t("regionName"), value: suggested, button: t("create") }, async (name) => {
       const id = createId();
-      const region = normalizeSheet({ id, name, w, h, bounds }, { id, w, h });
+      const region = normalizeSheet({ id, name, w, h, bounds, parentId: world.id }, { id, w, h });
       storeCells(region, regionCells(world, bounds, w, h, Math.floor(Math.random() * 1e9)));
-      // Labels of the world inside the region come along, at the same size.
+      // Labels of the parent inside the region come along, at the same size.
       region.labels = world.labels
         .filter((label) => label.x >= bounds.x && label.x <= bounds.x + bounds.w && label.y >= bounds.y && label.y <= bounds.y + bounds.h)
         .map((label) => ({ ...label, id: createId(), x: ((label.x - bounds.x) / bounds.w) * w, y: ((label.y - bounds.y) / bounds.h) * h }));
@@ -827,7 +916,7 @@ const Atlas = (() => {
     const used = new Set(sheet().pins.map((pin) => pin.mapId));
     const free = mapsOf(project.id).find((map) => !used.has(map.id));
     select.value = free ? free.id : "__new";
-    pinDialog.querySelector("#atlas-pin-biome").textContent = t("pinBiome", { biome: t(`biome_${biomeAt(sheet(), point.x, point.y)}`) });
+    pinDialog.querySelector("#atlas-pin-biome").textContent = t("pinBiome", { biome: biomeName(biomeAt(sheet(), point.x, point.y)) });
     pendingPin = point;
     openDialog(pinDialog);
     select.focus();
@@ -850,7 +939,7 @@ const Atlas = (() => {
       if (!property) habitat.properties.push({ key, value });
       else if (!property.value.trim()) property.value = value;
     };
-    fill("habitatType", t(`biome_${biome}`));
+    fill("habitatType", biomeName(biome));
     if (current.id !== "world") fill("location", current.name);
     markChanged(map);
     changed();
@@ -863,6 +952,221 @@ const Atlas = (() => {
     openMap(mapId);
   }
 
+  // ---------- Biome names ----------
+
+  // Writing the biome's own name back (or nothing) returns to it.
+  function renameBiome(key) {
+    const atlas = atlasOf();
+    askName({ title: t("renameBiomeTitle", { biome: t(`biome_${key}`) }), label: t("biomeNameLabel"), value: biomeName(key, atlas), button: t("save") }, (name) => {
+      const value = String(name || "").trim().slice(0, 40);
+      if (!value || value === t(`biome_${key}`)) delete atlas.biomeNames[key];
+      else atlas.biomeNames[key] = value;
+      changed();
+      renderAll();
+    });
+  }
+
+  // ---------- Uploaded image ----------
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = reject;
+      element.src = src;
+    });
+  }
+
+  // An image on a blank world (only ocean, no names, pins or regions): the grid takes the image's
+  // shape, about as many cells as before, so the image is not stretched.
+  async function fitBlankWorld(current, src) {
+    if (current.id !== "world") return;
+    const blank =
+      !cellsOf(current).some((code) => code !== OCEAN) && !current.labels.length && !current.pins.length && !childrenOf("world").length;
+    if (!blank) return;
+    try {
+      const image = await loadImage(src);
+      const aspect = image.naturalWidth / image.naturalHeight;
+      if (!Number.isFinite(aspect) || aspect <= 0) return;
+      const area = WORLD_W * WORLD_H;
+      const w = Math.round(Math.min(400, Math.max(32, Math.sqrt(area * aspect))));
+      const h = Math.round(Math.min(300, Math.max(18, w / aspect)));
+      if (w === current.w && h === current.h) return;
+      current.w = w;
+      current.h = h;
+      storeCells(current, new Uint8Array(w * h).fill(OCEAN));
+      views.delete(current.id);
+    } catch (error) {
+      // keep the grid
+    }
+  }
+
+  // The image's main colours per cell. Each cell takes the most common colour among 4×4 samples;
+  // transparent pixels count as "none" (-1). Colours closer than MERGE are one colour.
+  const SAMPLES = 4;
+  const MERGE = 48;
+  async function imageColors(current) {
+    const image = await loadImage(imageSrc(current.imageId));
+    const canvas = document.createElement("canvas");
+    canvas.width = current.w * SAMPLES;
+    canvas.height = current.h * SAMPLES;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const quantize = (value) => Math.min(255, Math.round(value / 16) * 16);
+    const cellColor = new Int32Array(current.w * current.h);
+    const counts = new Map();
+    for (let j = 0; j < current.h; j += 1) {
+      for (let i = 0; i < current.w; i += 1) {
+        const local = new Map();
+        for (let y = 0; y < SAMPLES; y += 1) {
+          for (let x = 0; x < SAMPLES; x += 1) {
+            const at = ((j * SAMPLES + y) * canvas.width + i * SAMPLES + x) * 4;
+            const key = data[at + 3] < 128 ? -1 : (quantize(data[at]) << 16) | (quantize(data[at + 1]) << 8) | quantize(data[at + 2]);
+            local.set(key, (local.get(key) || 0) + 1);
+          }
+        }
+        let best = -1;
+        let bestCount = -1;
+        local.forEach((count, key) => {
+          if (count > bestCount) {
+            best = key;
+            bestCount = count;
+          }
+        });
+        cellColor[j * current.w + i] = best;
+        counts.set(best, (counts.get(best) || 0) + 1);
+      }
+    }
+    const rgb = (key) => [(key >> 16) & 255, (key >> 8) & 255, key & 255];
+    const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // Main colours, most common first; small anti-aliasing shades join the nearest main colour.
+    const total = cellColor.length;
+    const groups = [];
+    [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .forEach(([key, count]) => {
+        if (key === -1) {
+          groups.push({ key, color: null, count, members: [key] });
+          return;
+        }
+        const color = rgb(key);
+        const near = groups.find((group) => group.color && distance(group.color, color) < MERGE);
+        if (near) {
+          near.count += count;
+          near.members.push(key);
+        } else if (count / total >= 0.003 && groups.filter((group) => group.color).length < 12) {
+          groups.push({ key, color, count, members: [key] });
+        } else {
+          const nearest = groups.filter((group) => group.color).sort((a, b) => distance(a.color, color) - distance(b.color, color))[0];
+          if (nearest) {
+            nearest.count += count;
+            nearest.members.push(key);
+          } else groups.push({ key, color, count, members: [key] });
+        }
+      });
+    // The colour along the edge of the map is most likely the sea.
+    const edge = new Map();
+    for (let index = 0; index < total; index += 1) {
+      const i = index % current.w;
+      const j = Math.floor(index / current.w);
+      if (i && j && i < current.w - 1 && j < current.h - 1) continue;
+      edge.set(cellColor[index], (edge.get(cellColor[index]) || 0) + 1);
+    }
+    const groupOf = new Map();
+    groups.forEach((group, position) => group.members.forEach((key) => groupOf.set(key, position)));
+    const edgeCounts = groups.map((group) => group.members.reduce((sum, key) => sum + (edge.get(key) || 0), 0));
+    const edgeGroup = edgeCounts.indexOf(Math.max(...edgeCounts));
+    groups.forEach((group, position) => {
+      if (!group.color || position === edgeGroup) group.biome = OCEAN;
+      else {
+        let best = 1;
+        BIOMES.forEach((biome, code) => {
+          if (code !== OCEAN && distance(biome.color, group.color) < distance(BIOMES[best].color, group.color)) best = code;
+        });
+        group.biome = best;
+      }
+    });
+    return { groups, cells: Array.from(cellColor, (key) => groupOf.get(key)) };
+  }
+
+  let pendingColors = null;
+  const colorsDialog = document.querySelector("#atlas-colors-dialog");
+
+  async function askImageColors() {
+    const current = sheet();
+    if (!current.imageId) return;
+    let found;
+    try {
+      found = await imageColors(current);
+    } catch (error) {
+      window.alert(t("imageError"));
+      return;
+    }
+    const total = found.cells.length;
+    const atlas = atlasOf();
+    colorsDialog.querySelector("#atlas-colors-list").innerHTML = found.groups
+      .map(
+        (group, position) => `
+        <label class="atlas-color-row">
+          <span class="atlas-color-swatch ${group.color ? "" : "is-clear"}" ${group.color ? `style="background:rgb(${group.color.join(",")})"` : ""}></span>
+          <span class="atlas-color-name">${escapeHtml(group.color ? t("imageColor", { share: Math.max(1, Math.round((group.count / total) * 100)) }) : t("imageTransparent", { share: Math.max(1, Math.round((group.count / total) * 100)) }))}</span>
+          <select data-color="${position}">${BIOMES.map((biome, code) => `<option value="${code}" ${code === group.biome ? "selected" : ""}>${escapeHtml(biomeName(biome.key, atlas))}</option>`).join("")}</select>
+        </label>`,
+      )
+      .join("");
+    pendingColors = { sheetId: current.id, cells: found.cells, count: found.groups.length };
+    openDialog(colorsDialog);
+  }
+
+  colorsDialog.querySelector("form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const pending = pendingColors;
+    pendingColors = null;
+    const choices = Array.from({ length: pending ? pending.count : 0 }, (_, position) =>
+      Number(colorsDialog.querySelector(`[data-color="${position}"]`).value),
+    );
+    closeDialog(colorsDialog);
+    const current = pending && sheetById(pending.sheetId);
+    if (!current || pending.cells.length !== current.w * current.h) return;
+    pushUndo(current);
+    storeCells(current, Uint8Array.from(pending.cells, (group) => choices[group] ?? OCEAN));
+    changed();
+    renderAll(true);
+  });
+  colorsDialog.querySelector("[data-atlas-cancel]").addEventListener("click", () => {
+    pendingColors = null;
+    closeDialog(colorsDialog);
+  });
+
+  // ---------- Biome of an ecosystem ----------
+
+  // Where an ecosystem map is pinned, on the most detailed sheet that has it: the biome under the
+  // pin and the biomes within two cells (borders are drawn smooth, so a pin near one may be on
+  // either side).
+  function biomeFor(mapId, project = activeProject()) {
+    if (!project || !project.data || !project.data.atlas) return null;
+    const atlas = atlasOf(project);
+    let found = null;
+    [atlas.world, ...atlas.regions].forEach((current) => {
+      const pin = current.pins.find((entry) => entry.mapId === mapId);
+      if (!pin) return;
+      const depth = depthOf(current, atlas);
+      if (!found || depth > found.depth) found = { current, pin, depth };
+    });
+    if (!found) return null;
+    const { current, pin } = found;
+    const cells = cellsOf(current);
+    const i = Math.min(current.w - 1, Math.max(0, Math.floor(pin.x)));
+    const j = Math.min(current.h - 1, Math.max(0, Math.floor(pin.y)));
+    const nearby = new Set();
+    for (let y = Math.max(0, j - 2); y <= Math.min(current.h - 1, j + 2); y += 1) {
+      for (let x = Math.max(0, i - 2); x <= Math.min(current.w - 1, i + 2); x += 1) nearby.add(BIOMES[cells[y * current.w + x]].key);
+    }
+    const key = BIOMES[cells[j * current.w + i]].key;
+    return { key, name: biomeName(key, atlas), place: pathOf(current, atlas).join(" › "), nearby: [...nearby], names: { ...atlas.biomeNames } };
+  }
+
   // ---------- Pointer ----------
 
   function startGesture(event) {
@@ -871,6 +1175,7 @@ const Atlas = (() => {
     const current = sheet();
     const target = event.target;
     const point = toCell(event.clientX, event.clientY);
+    if (event.button === 0 && target.closest("[data-rename-biome]")) return; // a click on the legend
     const panning = event.button === 1 || tool === "move" || event.target.closest(".atlas-legend");
     event.preventDefault();
     viewport.setPointerCapture(event.pointerId);
@@ -907,7 +1212,7 @@ const Atlas = (() => {
       drawRect(current, cells, box.x0 - 7, box.y0 - 7, box.x1 + 7, box.y1 + 7);
       return;
     }
-    if (tool === "region" && current.id === "world" && inside(current, point)) {
+    if (tool === "region" && inside(current, point)) {
       const preview = document.createElement("div");
       preview.className = "atlas-region-preview";
       overlay.appendChild(preview);
@@ -1117,6 +1422,10 @@ const Atlas = (() => {
   viewport.addEventListener("pointercancel", endGesture);
   viewport.addEventListener("lostpointercapture", (event) => endGesture({ pointerId: event.pointerId, type: "lostpointercapture" }));
   viewport.addEventListener("dragstart", (event) => event.preventDefault());
+  legendEl.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-rename-biome]");
+    if (button) renameBiome(button.dataset.renameBiome);
+  });
   viewport.addEventListener(
     "wheel",
     (event) => {
@@ -1177,12 +1486,21 @@ const Atlas = (() => {
         renderAll();
       });
     } else if (action === "delete-region") {
-      if (!window.confirm(t("deleteRegionConfirm", { name: current.name }))) return;
       const atlas = atlasOf();
-      atlas.regions = atlas.regions.filter((region) => region.id !== current.id);
-      undoStacks.delete(current.id);
+      const inner = descendantsOf(current.id, atlas);
+      const message = inner.length ? t("deleteRegionWithInnerConfirm", { name: current.name, count: inner.length }) : t("deleteRegionConfirm", { name: current.name });
+      if (!window.confirm(message)) return;
+      const gone = new Set([current.id, ...inner.map((region) => region.id)]);
+      atlas.regions = atlas.regions.filter((region) => !gone.has(region.id));
+      gone.forEach((id) => undoStacks.delete(id));
       changed();
-      showSheet("world");
+      showSheet(current.parentId && sheetById(current.parentId) ? current.parentId : "world");
+    } else if (action === "up") {
+      showSheet(current.parentId || "world");
+    } else if (action === "rename-biome") {
+      renameBiome(BIOMES[brushCode].key);
+    } else if (action === "from-image") {
+      askImageColors();
     }
   });
 
@@ -1201,6 +1519,7 @@ const Atlas = (() => {
       try {
         const src = await ImageTools.compress(file, MAP_IMAGE_SIDE);
         pushUndo(current);
+        await fitBlankWorld(current, src);
         current.imageId = addImage(src);
         if (!cellsOf(current).some((code) => code !== OCEAN)) current.paintOpacity = 0;
         changed();
@@ -1279,6 +1598,8 @@ const Atlas = (() => {
     refresh,
     normalizeAtlas,
     atlasOf,
+    biomeFor,
+    biomeName,
     exportAtlas,
     importAtlas,
     copyAtlas,

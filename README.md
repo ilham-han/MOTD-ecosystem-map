@@ -20,7 +20,7 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 
 - Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
-- Draw a **World map** of the whole world: paint biomes, generate one (Pangea, Continents, Archipelago, Island) or trace over your own map image, add names, cut out **regions** for more detail, and pin ecosystem maps where they live.
+- Draw a **World map** of the whole world: paint biomes (and rename them), generate one (Pangea, Continents, Archipelago, Island), or upload your own map image and turn its colours into biomes; add names, cut out **regions** (and regions inside regions) for more detail, and pin ecosystem maps where they live, with hints when an ecosystem does not fit its biome.
 - Describe the whole world (oxygen, gravity, day length, climate…) in the **World** section, with Earth values for comparison, and each map's own ecosystem (habitat type, energy source, light, water…) in the **Ecosystem map** section. Hints point out conditions that life as we know it would struggle with; each can be ignored.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
@@ -181,12 +181,13 @@ The checks are in `worldHints()` in `app.js`; the texts are the `hint…` keys i
 ## World map and regions
 
 The first tab, **🌍 World map**, shows the project's world as a map, one level above the ecosystem
-maps: **world map → region → ecosystem map**.
+maps: **world map → region → smaller region … → ecosystem map**.
 
 - **Paint** with a biome brush (Alt+click picks the biome under the pointer), or **Fill** a connected
   area. 14 biomes: ocean, lake, ice, tundra, boreal forest, temperate forest, temperate rainforest,
   tropical rainforest, wetland, grassland, savanna, semi-arid, desert and mountains. The legend
-  lists the biomes on the map.
+  lists the biomes on the map. Click a biome in the legend (or ✎ next to the brush) to give it your
+  own name in this project, such as "Fungal marsh" for Wetland; write the original name to restore it.
 - **Generate** makes a new world: *Pangea* (one supercontinent), *Continents*, *Archipelago*,
   *Single island* or *Empty ocean*. Each click gives a different one; ↶ goes back. Land comes from
   warped noise around a few centres; each land cell then gets a biome from a temperature (cooler
@@ -195,20 +196,42 @@ maps: **world map → region → ecosystem map**.
   ([Biome: Whittaker classification](https://en.wikipedia.org/wiki/Biome), [SERC Carleton: climate and biomes](https://serc.carleton.edu/eslabs/weather/4a.html)).
   Mountains follow ridges. It is a quick start to paint over, not a climate model.
 - **Upload map image** puts your own map (drawn by hand or in another tool, up to 2048 px) under the
-  painted layer. **Painted layer** sets how much of the paint shows; at 0 only the image shows,
-  so you can keep your picture and still paint biomes over it for the pins.
+  painted layer. On an empty world the grid first takes the image's shape, so it is not stretched.
+  **Painted layer** sets how much of the paint shows; at 0 only the image shows.
+- **Biomes from image** reads the image's main colours (each cell takes the most common colour of
+  4×4 samples; shades closer than 48 in RGB count as one colour, so anti-aliased edges join their
+  colour). Choose a biome for each colour; the colour along the map's edge and transparent parts
+  start as Ocean, the others as the nearest biome colour. Then the pins read your map.
 - **Label** adds a name on the map: drag to move, double-click to edit, right-click to remove.
-- **Region** (on the world map): drag a rectangle to make a more detailed map of that part. The
-  region starts as an enlarged copy of the world there, with wavier borders, the names inside it and
-  the matching part of the uploaded image, and is then painted on its own. Regions show as dashed
-  boxes on the world map; click one to open it, or pick it in the list at the left of the toolbar.
+- **Region**: drag a rectangle over the world map, or over a region, to make a more detailed map of
+  that part (2–12 times larger). It starts as an enlarged copy of its parent there, with the names
+  inside it and the matching part of the uploaded image, and is then painted on its own. Without an
+  image the borders get wavier for detail; over an image they stay where the image has them.
+  Regions show as dashed boxes on their parent; click one to open it, pick it in the list at the
+  left of the toolbar (indented under its parent), or go up with ↑. The title shows the path,
+  e.g. *World map › Hydrania › Lake district*. Deleting a region deletes the regions inside it.
 - **Ecosystem pin**: click where an ecosystem lives and choose one of the project's ecosystem maps,
   or make a new one. Its **habitat type** is filled in from the biome under the pin (and its
   **location** from the region), where those are still empty. Click a pin to open its ecosystem.
-  A map has one pin per world or region map.
+  A map has one pin per world or region map; the most detailed one counts for the hints below.
 - Drag (or the middle mouse button) moves the map, the wheel zooms, ↶ / Ctrl+Z undoes.
 
-The world map is saved in the project (as `atlas`), synced, copied by **Duplicate project** and kept
+### Biome hints
+
+When an ecosystem map is pinned, Worldbuilding checks compare the ecosystem's own values (not the
+world's, which describe the whole planet) with the biome under the pin. To allow for borders, a
+hint needs every biome within two cells of the pin to disagree.
+
+| Check | Hint when | Source |
+|---|---|---|
+| Habitat type | it names a biome (English or Indonesian words, the biome's own name in the project) that does not fit, e.g. *desert* on a rainforest. Lakes, rivers, wetlands and mountains fit anywhere on land; neighbouring biomes (taiga–tundra, grassland–savanna…) fit each other; coast words (beach, mangrove, estuary) name no biome. | — |
+| Temperature | the mean of the numbers (°F and K converted) is more than 5 °C outside the biome's usual range: tropical rainforest about 20–30 °C; temperate forests about 5–20 °C; tundra and taiga below about 3 °C; ice below 0 °C every month; savanna 18 °C or warmer every month. Other biomes are not checked (deserts can be hot or cold). | [EBSCO: biomes, definitions and determinants](https://www.ebsco.com/research-starters/earth-and-atmospheric-sciences/biomes-definitions-and-determinants), [Britannica: tropical rainforest](https://www.britannica.com/science/tropical-rainforest/Environment), [NOAA: Köppen classes](https://noaa.gov/node/10392), [Köppen table (PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9213215/table/Tab1) |
+| Climate, humidity | *dry/arid/kering* in a rainforest or wetland (a "dry season" alone is fine); *heavy rain/monsoon/hujan lebat* in a desert (under about 250 mm a year); *snow/frozen/beku* in a tropical rainforest or savanna; *tropical/scorching/terik* on ice or tundra. | [USGS: what is a desert?](https://pubs.usgs.gov/gip/deserts/what), sources above |
+
+The 5 °C margin and the word lists are this app's choices, made to avoid false alarms; the
+ranges are textbook approximations of the Whittaker diagram, not hard limits.
+
+The world map is saved in the project (as `atlas`, with the biome names), synced, copied by **Duplicate project** and kept
 in exported files (images inline, pins by map position). The code is in `atlas.js`.
 
 ## Layout

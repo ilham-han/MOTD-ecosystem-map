@@ -1945,6 +1945,148 @@ const OTHER_ENERGY = new RegExp(
   "i",
 );
 
+// ---------- Biome checks (an ecosystem map pinned on the world map) ----------
+
+// Words in a habitat type that name a biome (English and Indonesian). A word for the coast names
+// no biome: a beach or mangrove sits between land and sea.
+const COAST_WORDS = /\b(coast(al)?|shore|beach|mangroves?|estuar(y|ies)|lagoons?|tidal|intertidal|littoral)\b|pantai|pesisir|bakau|muara|laguna|pasang surut/i;
+const BIOME_WORDS = [
+  [/polar desert|gurun kutub/i, ["ice", "tundra"]],
+  [/semi[- ]?(arid|desert)|scrub(land)?|shrubland|chaparral|semi[- ]?kering|semak kering/i, ["semiArid"]],
+  [/\b(deserts?|dunes?)\b|gurun|padang pasir|bukit pasir/i, ["desert"], "plain"],
+  [/\b(ocean|open sea|deep sea|sea ?floor|abyss(al)?|coral reefs?|reefs?|pelagic|marine)\b|samudr?e?a|laut dalam|laut lepas|dasar laut|terumbu/i, ["ocean"]],
+  [/\b(lakes?|ponds?|rivers?|streams?|springs?)\b|danau|kolam|telaga|sungai|mata air/i, ["lake"]],
+  [/\b(marsh(es)?|swamps?|bogs?|fens?|wetlands?|peat)\b|rawa|gambut|lahan basah/i, ["wetland"]],
+  [/\b(glaciers?|ice ?(sheet|cap|field)s?|polar ice)\b|gletser|lapisan es|tudung es|es abadi/i, ["ice"]],
+  [/\btundra\b/i, ["tundra"]],
+  [/\b(taiga|boreal)\b/i, ["taiga"]],
+  [/\b(savannas?|savannahs?)\b|sabana|savana/i, ["savanna"]],
+  [/\b(grasslands?|prairies?|steppes?|meadows?|pampas)\b|padang rumput|stepa|prairi/i, ["grassland"]],
+  [/\b(mountains?|alpine|montane|highlands?)\b|pegunungan|gunung|dataran tinggi|alpin/i, ["mountain"]],
+];
+// Forests, most specific first: only the first that matches counts.
+const FOREST_WORDS = [
+  [/(tropical|tropis)\W+(rain ?forest|hutan hujan)|(rain ?forest|hutan hujan)\W+(tropical|tropis)|\bjungle\b|rimba/i, ["tropicalRainforest"]],
+  [/(temperate|beriklim sedang|iklim sedang)\W+(rain ?forest)|hutan hujan (beriklim|iklim) sedang/i, ["temperateRainforest"]],
+  [/\brain ?forest\b|hutan hujan/i, ["tropicalRainforest", "temperateRainforest"]],
+  [/\b(deciduous|temperate)\W+(forest|woodland)|hutan (gugur|meranggas|beriklim sedang|iklim sedang)/i, ["temperateForest"]],
+  [/\b(forest|woodland|woods)\b|hutan/i, ["temperateForest", "temperateRainforest", "tropicalRainforest", "taiga"]],
+];
+const LAND_BIOMES = ["ice", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "wetland", "grassland", "savanna", "semiArid", "desert", "mountain"];
+// Biomes that blend into each other at their borders, or share plants and climate.
+const BIOME_NEIGHBOURS = {
+  ice: ["tundra", "mountain"],
+  tundra: ["ice", "taiga", "mountain"],
+  taiga: ["tundra", "temperateForest", "mountain", "wetland"],
+  temperateForest: ["temperateRainforest", "taiga", "mountain"],
+  temperateRainforest: ["temperateForest", "mountain"],
+  tropicalRainforest: ["mountain"],
+  grassland: ["savanna", "semiArid", "mountain"],
+  savanna: ["grassland", "semiArid"],
+  semiArid: ["desert", "grassland", "savanna"],
+  desert: ["semiArid"],
+  mountain: ["ice", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "grassland"],
+  wetland: [],
+};
+
+// The biomes a habitat type names: from the project's own biome names, every language's biome
+// names, and the words above.
+function biomesNamed(text, ownNames = {}) {
+  const value = String(text || "").trim();
+  if (!value || COAST_WORDS.test(value)) return [];
+  const lower = value.toLowerCase();
+  const found = new Set();
+  Object.entries(ownNames).forEach(([key, name]) => {
+    if (name && lower.includes(name.toLowerCase())) found.add(key);
+  });
+  Atlas.BIOMES.forEach(({ key }) => {
+    Object.values(I18N.translations).forEach((dictionary) => {
+      const name = dictionary[`biome_${key}`];
+      if (typeof name === "string" && lower === name.toLowerCase()) found.add(key);
+    });
+  });
+  // "Semi-desert" and "polar desert" are not deserts.
+  const plain = value.replace(/semi[- ]?deserts?|polar deserts?|gurun kutub|semi[- ]?gurun/gi, " ");
+  BIOME_WORDS.forEach(([pattern, keys, on]) => {
+    if (pattern.test(on === "plain" ? plain : value)) keys.forEach((key) => found.add(key));
+  });
+  const forest = FOREST_WORDS.find(([pattern]) => pattern.test(value));
+  if (forest) forest[1].forEach((key) => found.add(key));
+  return [...found];
+}
+
+// Does a biome named in the habitat type fit one on the map?
+function biomeFits(named, onMap) {
+  if (named === onMap) return true;
+  // A lake, river or wetland can be anywhere on land; small ones are not painted.
+  if ((named === "lake" || named === "wetland") && onMap !== "ocean") return true;
+  // Mountains can be too small to paint on the map.
+  if (named === "mountain" && LAND_BIOMES.includes(onMap)) return true;
+  return (BIOME_NEIGHBOURS[named] || []).includes(onMap);
+}
+
+// Usual mean temperature of a biome (°C), after the Whittaker diagram and Köppen classes (README);
+// a hint only beyond 5 °C outside it.
+const BIOME_TEMPERATURES = {
+  ice: { max: 0, range: "ice" },
+  tundra: { max: 3, range: "tundra" },
+  taiga: { max: 3, range: "taiga" },
+  temperateForest: { min: 5, max: 20, range: "temperate" },
+  temperateRainforest: { min: 5, max: 20, range: "temperate" },
+  tropicalRainforest: { min: 20, max: 30, range: "tropicalRainforest" },
+  savanna: { min: 18, range: "savanna" },
+};
+const TEMPERATURE_MARGIN = 5;
+
+const DRY_WORDS = /\b(arid|dry|drought|parched)\b|kering|gersang|kemarau panjang/i;
+const SEASONAL_DRY = /dry seasons?|musim (kering|kemarau)/gi;
+const RAIN_WORDS = /heavy rain|\brainy\b|torrential|monsoon|downpours?|frequent rain|hujan (lebat|deras)|sering hujan|banyak hujan|curah hujan tinggi|monsun/i;
+const COLD_WORDS = /\b(frozen|freezing|icy|snowy|snow|permafrost|glacial)\b|beku|bersalju|salju|es abadi/i;
+const HOT_WORDS = /\b(tropical|scorching|sweltering|torrid)\b|tropis|terik|panas menyengat/i;
+const CLIMATE_CHECKS = [
+  ["dry", (text) => DRY_WORDS.test(text.replace(SEASONAL_DRY, "")), ["tropicalRainforest", "temperateRainforest", "wetland"]],
+  ["wet", (text) => RAIN_WORDS.test(text), ["desert"]],
+  ["cold", (text) => COLD_WORDS.test(text), ["tropicalRainforest", "savanna"]],
+  ["hot", (text) => HOT_WORDS.test(text), ["ice", "tundra"]],
+];
+
+// Hints for an ecosystem pinned on the world map, from the ecosystem's own values only (the
+// world's values describe the whole planet, not this place). A hint needs every biome near the
+// pin to disagree.
+function biomeHints(habitat, place) {
+  if (!place) return [];
+  const own = {};
+  habitat.properties.forEach((property) => {
+    if (property.value.trim()) own[property.key] = property.value.trim();
+  });
+  const hints = [];
+  const push = (type, key, extra = {}) =>
+    hints.push({ id: `${type}:${place.key}:${own[key]}`, text: t(type, { value: own[key], biome: place.name, place: place.place, ...extra }), scope: "ecosystem" });
+
+  const named = biomesNamed(own.habitatType, place.names);
+  if (named.length && !named.some((key) => place.nearby.some((onMap) => biomeFits(key, onMap)))) push("hintBiomeHabitat", "habitatType");
+
+  const temperatures = temperaturesC(own.temperature);
+  if (temperatures.length) {
+    const mean = temperatures.reduce((sum, value) => sum + value, 0) / temperatures.length;
+    const outside = (key) => {
+      const range = BIOME_TEMPERATURES[key];
+      if (!range) return false;
+      return (range.min !== undefined && mean < range.min - TEMPERATURE_MARGIN) || (range.max !== undefined && mean > range.max + TEMPERATURE_MARGIN);
+    };
+    if (BIOME_TEMPERATURES[place.key] && place.nearby.every(outside)) {
+      push("hintBiomeTemperature", "temperature", { range: t(`biomeRange_${BIOME_TEMPERATURES[place.key].range}`) });
+    }
+  }
+
+  ["climate", "humidity"].forEach((key) => {
+    if (!own[key]) return;
+    const check = CLIMATE_CHECKS.find(([, test, biomes]) => biomes.includes(place.key) && place.nearby.every((onMap) => biomes.includes(onMap)) && test(own[key]));
+    if (check) push("hintBiomeClimate", key, { reason: t(`biomeReason_${check[0]}`) });
+  });
+  return hints;
+}
+
 // Numbers in a typed value, in order. "0,8" is 0.8; with thousands, "40,000" and "40.000" are 40000
 // (but "0.006" stays 0.006).
 // A dash between numbers ("10-30 °C") is a range, not a minus sign.
@@ -2078,6 +2220,8 @@ function worldHints() {
     const names = producers.map((organism) => organism.name).join(", ");
     if (producers.length) hint("hintLight", "light", { names, reason: t(`lightReason_${kind}`) });
   }
+
+  if (typeof Atlas !== "undefined" && activeMap()) hints.push(...biomeHints(habitat, Atlas.biomeFor(activeMap().id)));
 
   PLANET_WIDE.forEach((key) => {
     const own = habitat.properties.find((property) => property.key === key);

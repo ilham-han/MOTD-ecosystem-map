@@ -371,6 +371,18 @@
       </form>
     </dialog>
 
+    <dialog id="atlas-colors-dialog" class="app-dialog" aria-labelledby="atlas-colors-title">
+      <h2 id="atlas-colors-title" data-i18n="biomesFromImage">Biomes from image</h2>
+      <form>
+        <p class="hint" data-i18n="imageColorsIntro">Choose the biome for each colour of the image. The painted biomes are replaced; you can undo this.</p>
+        <div id="atlas-colors-list" class="atlas-colors-list"></div>
+        <div class="button-row">
+          <button class="primary" type="submit" data-i18n="applyBiomes">Apply</button>
+          <button type="button" data-atlas-cancel data-i18n="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="tab-dialog" class="app-dialog" aria-labelledby="tab-title">
       <h2 id="tab-title" data-i18n="otherTabTitle">Open in another tab</h2>
       <p class="hint" data-i18n="otherTabText">This app is now in use in another tab.</p>
