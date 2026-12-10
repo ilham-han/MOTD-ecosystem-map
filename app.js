@@ -1948,9 +1948,11 @@ const OTHER_ENERGY = new RegExp(
 // ---------- Biome checks (an ecosystem map pinned on the world map) ----------
 
 // Words in a habitat type that name a biome (English and Indonesian). A word for the coast names
-// no biome: a beach or mangrove sits between land and sea.
-const COAST_WORDS = /\b(coast(al)?|shore|beach|mangroves?|estuar(y|ies)|lagoons?|tidal|intertidal|littoral)\b|pantai|pesisir|bakau|muara|laguna|pasang surut/i;
+// no biome: a beach or estuary sits between land and sea. Mangroves are a biome of their own.
+const MANGROVE_WORDS = /\bmangroves?\b|bakau/i;
+const COAST_WORDS = /\b(coast(al)?|shore|beach|estuar(y|ies)|lagoons?|tidal|intertidal|littoral)\b|pantai|pesisir|muara|laguna|pasang surut/i;
 const BIOME_WORDS = [
+  [MANGROVE_WORDS, ["mangrove"]],
   [/polar desert|gurun kutub/i, ["ice", "tundra"]],
   [/semi[- ]?(arid|desert)|scrub(land)?|shrubland|chaparral|semi[- ]?kering|semak kering/i, ["semiArid"]],
   [/\b(deserts?|dunes?)\b|gurun|padang pasir|bukit pasir/i, ["desert"], "plain"],
@@ -1972,7 +1974,7 @@ const FOREST_WORDS = [
   [/\b(deciduous|temperate)\W+(forest|woodland)|hutan (gugur|meranggas|beriklim sedang|iklim sedang)/i, ["temperateForest"]],
   [/\b(forest|woodland|woods)\b|hutan/i, ["temperateForest", "temperateRainforest", "tropicalRainforest", "taiga"]],
 ];
-const LAND_BIOMES = ["ice", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "wetland", "grassland", "savanna", "semiArid", "desert", "mountain"];
+const LAND_BIOMES = ["ice", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "wetland", "grassland", "savanna", "semiArid", "desert", "mountain", "mangrove"];
 // Biomes that blend into each other at their borders, or share plants and climate.
 const BIOME_NEIGHBOURS = {
   ice: ["tundra", "mountain"],
@@ -1980,20 +1982,23 @@ const BIOME_NEIGHBOURS = {
   taiga: ["tundra", "temperateForest", "mountain", "wetland"],
   temperateForest: ["temperateRainforest", "taiga", "mountain"],
   temperateRainforest: ["temperateForest", "mountain"],
-  tropicalRainforest: ["mountain"],
+  tropicalRainforest: ["mountain", "mangrove"],
   grassland: ["savanna", "semiArid", "mountain"],
   savanna: ["grassland", "semiArid"],
   semiArid: ["desert", "grassland", "savanna"],
   desert: ["semiArid"],
   mountain: ["ice", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "grassland"],
   wetland: [],
+  // A mangrove strip is narrow: the sea, a swamp or the forest behind it is next to it.
+  mangrove: ["ocean", "wetland", "tropicalRainforest", "savanna"],
+  ocean: ["mangrove"],
 };
 
 // The biomes a habitat type names: from the project's own biome names, every language's biome
 // names, and the words above.
 function biomesNamed(text, ownNames = {}) {
   const value = String(text || "").trim();
-  if (!value || COAST_WORDS.test(value)) return [];
+  if (!value || (COAST_WORDS.test(value) && !MANGROVE_WORDS.test(value))) return [];
   const lower = value.toLowerCase();
   const found = new Set();
   Object.entries(ownNames).forEach(([key, name]) => {
@@ -2010,7 +2015,8 @@ function biomesNamed(text, ownNames = {}) {
   BIOME_WORDS.forEach(([pattern, keys, on]) => {
     if (pattern.test(on === "plain" ? plain : value)) keys.forEach((key) => found.add(key));
   });
-  const forest = FOREST_WORDS.find(([pattern]) => pattern.test(value));
+  // "Mangrove forest" names mangroves, not forests in general.
+  const forest = MANGROVE_WORDS.test(value) ? null : FOREST_WORDS.find(([pattern]) => pattern.test(value));
   if (forest) forest[1].forEach((key) => found.add(key));
   return [...found];
 }
@@ -2035,6 +2041,7 @@ const BIOME_TEMPERATURES = {
   temperateRainforest: { min: 5, max: 20, range: "temperate" },
   tropicalRainforest: { min: 20, max: 30, range: "tropicalRainforest" },
   savanna: { min: 18, range: "savanna" },
+  mangrove: { min: 20, range: "mangrove" },
 };
 const TEMPERATURE_MARGIN = 5;
 
@@ -2046,7 +2053,7 @@ const HOT_WORDS = /\b(tropical|scorching|sweltering|torrid)\b|tropis|terik|panas
 const CLIMATE_CHECKS = [
   ["dry", (text) => DRY_WORDS.test(text.replace(SEASONAL_DRY, "")), ["tropicalRainforest", "temperateRainforest", "wetland"]],
   ["wet", (text) => RAIN_WORDS.test(text), ["desert"]],
-  ["cold", (text) => COLD_WORDS.test(text), ["tropicalRainforest", "savanna"]],
+  ["cold", (text) => COLD_WORDS.test(text), ["tropicalRainforest", "savanna", "mangrove"]],
   ["hot", (text) => HOT_WORDS.test(text), ["ice", "tundra"]],
 ];
 
@@ -2066,6 +2073,8 @@ function biomeHints(habitat, place) {
   const named = biomesNamed(own.habitatType, place.names);
   if (named.length && !named.some((key) => place.nearby.some((onMap) => biomeFits(key, onMap)))) push("hintBiomeHabitat", "habitatType");
 
+  // For temperature and climate, the sea beside a coast does not change the land's climate.
+  const around = place.key === "ocean" ? place.nearby : place.nearby.filter((key) => key !== "ocean");
   const temperatures = temperaturesC(own.temperature);
   if (temperatures.length) {
     const mean = temperatures.reduce((sum, value) => sum + value, 0) / temperatures.length;
@@ -2074,15 +2083,15 @@ function biomeHints(habitat, place) {
       if (!range) return false;
       return (range.min !== undefined && mean < range.min - TEMPERATURE_MARGIN) || (range.max !== undefined && mean > range.max + TEMPERATURE_MARGIN);
     };
-    if (BIOME_TEMPERATURES[place.key] && place.nearby.every(outside)) {
+    if (BIOME_TEMPERATURES[place.key] && around.every(outside)) {
       push("hintBiomeTemperature", "temperature", { range: t(`biomeRange_${BIOME_TEMPERATURES[place.key].range}`) });
     }
   }
 
   ["climate", "humidity"].forEach((key) => {
     if (!own[key]) return;
-    const check = CLIMATE_CHECKS.find(([, test, biomes]) => biomes.includes(place.key) && place.nearby.every((onMap) => biomes.includes(onMap)) && test(own[key]));
-    if (check) push("hintBiomeClimate", key, { reason: t(`biomeReason_${check[0]}`) });
+    const check = CLIMATE_CHECKS.find(([, test, biomes]) => biomes.includes(place.key) && around.every((onMap) => biomes.includes(onMap)) && test(own[key]));
+    if (check) push("hintBiomeClimate", key, { reason: t(`biomeReason_${check[0] === "cold" && place.key === "mangrove" ? "frost" : check[0]}`) });
   });
   return hints;
 }

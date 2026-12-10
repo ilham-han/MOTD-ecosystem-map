@@ -35,6 +35,7 @@ const Atlas = (() => {
     { key: "semiArid", color: [232, 172, 54] },
     { key: "desert", color: [238, 216, 160] },
     { key: "mountain", color: [140, 128, 114] },
+    { key: "mangrove", color: [40, 150, 130] },
   ];
   const CODE = Object.fromEntries(BIOMES.map((biome, index) => [biome.key, index]));
   const OCEAN = CODE.ocean;
@@ -529,6 +530,8 @@ const Atlas = (() => {
       const ridge = 1 - Math.abs(ridgeNoise(nx * 3.2 * aspect, ny * 3.2, 4) - 0.5) * 2;
       let biome;
       if (ridge > 0.95 && altitude > 0.2 && inland[index] > 1) biome = temperature < 0.2 ? "ice" : "mountain";
+      // Mangroves line warm, wet coasts (they cannot stand frost).
+      else if (inland[index] <= 1 && temperature > 0.72 && moisture > 0.5) biome = "mangrove";
       else if (temperature < 0.1) biome = "ice";
       else if (temperature < 0.24) biome = "tundra";
       else if (temperature < 0.4) biome = moisture > 0.42 ? "taiga" : "grassland";

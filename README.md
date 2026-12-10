@@ -184,8 +184,8 @@ The first tab, **🌍 World map**, shows the project's world as a map, one level
 maps: **world map → region → smaller region … → ecosystem map**.
 
 - **Paint** with a biome brush (Alt+click picks the biome under the pointer), or **Fill** a connected
-  area. 14 biomes: ocean, lake, ice, tundra, boreal forest, temperate forest, temperate rainforest,
-  tropical rainforest, wetland, grassland, savanna, semi-arid, desert and mountains. The legend
+  area. 15 biomes: ocean, lake, ice, tundra, boreal forest, temperate forest, temperate rainforest,
+  tropical rainforest, wetland, grassland, savanna, semi-arid, desert, mountains and mangrove. The legend
   lists the biomes on the map. Click a biome in the legend (or ✎ next to the brush) to give it your
   own name in this project, such as "Fungal marsh" for Wetland; write the original name to restore it.
 - **Generate** makes a new world: *Pangea* (one supercontinent), *Continents*, *Archipelago*,
@@ -194,7 +194,10 @@ maps: **world map → region → smaller region … → ecosystem map**.
   towards the poles and higher up) and a moisture value (wetter near coasts), roughly after the
   Whittaker biome diagram, which places biomes by mean temperature and precipitation
   ([Biome: Whittaker classification](https://en.wikipedia.org/wiki/Biome), [SERC Carleton: climate and biomes](https://serc.carleton.edu/eslabs/weather/4a.html)).
-  Mountains follow ridges. It is a quick start to paint over, not a climate model.
+  Mountains follow ridges; mangroves line warm, wet coasts, since they grow only in the intertidal
+  zone of tropical and subtropical coasts and cannot survive freezing
+  ([NOAA: mangroves](https://oceanservice.noaa.gov/facts/mangroves.html)). It is a quick start to
+  paint over, not a climate model.
 - **Upload map image** puts your own map (drawn by hand or in another tool, up to 2048 px) under the
   painted layer. On an empty world the grid first takes the image's shape, so it is not stretched.
   **Painted layer** sets how much of the paint shows; at 0 only the image shows.
@@ -223,13 +226,14 @@ maps: **world map → region → smaller region … → ecosystem map**.
 
 When an ecosystem map is pinned, Worldbuilding checks compare the ecosystem's own values (not the
 world's, which describe the whole planet) with the biome under the pin. To allow for borders, a
-hint needs every biome within two cells of the pin to disagree.
+hint needs every biome within two cells of the pin to disagree (for temperature and climate, sea
+cells next to a land pin are left out: the sea does not change the land's climate).
 
 | Check | Hint when | Source |
 |---|---|---|
-| Habitat type | it names a biome (English or Indonesian words, the biome's own name in the project) that does not fit, e.g. *desert* on a rainforest. Lakes, rivers, wetlands and mountains fit anywhere on land; neighbouring biomes (taiga–tundra, grassland–savanna…) fit each other; coast words (beach, mangrove, estuary) name no biome. | — |
-| Temperature | the mean of the numbers (°F and K converted) is more than 5 °C outside the biome's usual range: tropical rainforest about 20–30 °C; temperate forests about 5–20 °C; tundra and taiga below about 3 °C; ice below 0 °C every month; savanna 18 °C or warmer every month. Other biomes are not checked (deserts can be hot or cold). | [EBSCO: biomes, definitions and determinants](https://www.ebsco.com/research-starters/earth-and-atmospheric-sciences/biomes-definitions-and-determinants), [Britannica: tropical rainforest](https://www.britannica.com/science/tropical-rainforest/Environment), [NOAA: Köppen classes](https://noaa.gov/node/10392), [Köppen table (PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9213215/table/Tab1) |
-| Climate, humidity | *dry/arid/kering* in a rainforest or wetland (a "dry season" alone is fine); *heavy rain/monsoon/hujan lebat* in a desert (under about 250 mm a year); *snow/frozen/beku* in a tropical rainforest or savanna; *tropical/scorching/terik* on ice or tundra. | [USGS: what is a desert?](https://pubs.usgs.gov/gip/deserts/what), sources above |
+| Habitat type | it names a biome (English or Indonesian words, the biome's own name in the project) that does not fit, e.g. *desert* on a rainforest. Lakes, rivers, wetlands and mountains fit anywhere on land; neighbouring biomes (taiga–tundra, grassland–savanna, mangrove–sea/swamp/tropical forest…) fit each other; coast words (beach, estuary, lagoon) name no biome. | — |
+| Temperature | the mean of the numbers (°F and K converted) is more than 5 °C outside the biome's usual range: tropical rainforest about 20–30 °C; temperate forests about 5–20 °C; tundra and taiga below about 3 °C; ice below 0 °C every month; savanna 18 °C or warmer every month; mangrove where the winter sea is about 20 °C or warmer (12.5–22 °C at its range limits). Other biomes are not checked (deserts can be hot or cold). | [EBSCO: biomes, definitions and determinants](https://www.ebsco.com/research-starters/earth-and-atmospheric-sciences/biomes-definitions-and-determinants), [Britannica: tropical rainforest](https://www.britannica.com/science/tropical-rainforest/Environment), [NOAA: Köppen classes](https://noaa.gov/node/10392), [Köppen table (PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9213215/table/Tab1), [Devaney et al. 2021 (mangrove range limits)](https://mural.maynoothuniversity.ie/16136/1/1-s2.0-S0272771420307460-main.pdf) |
+| Climate, humidity | *dry/arid/kering* in a rainforest or wetland (a "dry season" alone is fine); *heavy rain/monsoon/hujan lebat* in a desert (under about 250 mm a year); *snow/frozen/beku* in a tropical rainforest, savanna or mangrove; *tropical/scorching/terik* on ice or tundra. | [USGS: what is a desert?](https://pubs.usgs.gov/gip/deserts/what), sources above |
 
 The 5 °C margin and the word lists are this app's choices, made to avoid false alarms; the
 ranges are textbook approximations of the Whittaker diagram, not hard limits.
