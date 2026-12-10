@@ -210,6 +210,9 @@ maps: **world map → region → smaller region … → ecosystem map**.
   Regions show as dashed boxes on their parent; click one to open it, pick it in the list at the
   left of the toolbar (indented under its parent), or go up with ↑. The title shows the path,
   e.g. *World map › Hydrania › Lake district*. Deleting a region deletes the regions inside it.
+  Pins inside the rectangle move into the new region; the ecosystem's **location** becomes the
+  region's name if it was empty or still the parent region's name. A region's box shows 📍 and how
+  many ecosystem maps are pinned inside it (smaller regions included).
 - **Ecosystem pin**: click where an ecosystem lives and choose one of the project's ecosystem maps,
   or make a new one. Its **habitat type** is filled in from the biome under the pin (and its
   **location** from the region), where those are still empty. Click a pin to open its ecosystem.

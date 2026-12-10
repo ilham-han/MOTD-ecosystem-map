@@ -1531,6 +1531,12 @@ button:hover,
   transform-origin: 0 0;
 }
 
+.atlas-region small {
+  margin-inline-start: 4px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
 .atlas-view:not([data-tool="move"]) .atlas-region {
   pointer-events: none;
 }

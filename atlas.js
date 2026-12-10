@@ -647,8 +647,12 @@ const Atlas = (() => {
     childrenOf(current.id, atlas).forEach((region) => {
       if (!region.bounds) return;
       const { x, y, w, h } = region.bounds;
+      // Pins moved into the region (or a smaller one inside it) are counted on its box.
+      const pinned = new Set();
+      [region, ...descendantsOf(region.id, atlas)].forEach((inner) => inner.pins.forEach((pin) => liveMap(pin.mapId) && pinned.add(pin.mapId)));
+      const count = pinned.size ? ` <small aria-label="${escapeHtml(t("regionPins", { count: pinned.size }))}">📍${pinned.size}</small>` : "";
       parts.push(
-        `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}</span></button>`,
+        `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}${count}</span></button>`,
       );
     });
     current.labels.forEach((label) => {
@@ -876,6 +880,18 @@ const Atlas = (() => {
       if (worldImage) region.imageId = (await cropImage(worldImage, world, bounds)) || "";
       region.paintOpacity = world.paintOpacity;
       pushUndo(world);
+      // Pins inside the rectangle move into the region, the more detailed map.
+      const within = (pin) => pin.x >= bounds.x && pin.x <= bounds.x + bounds.w && pin.y >= bounds.y && pin.y <= bounds.y + bounds.h;
+      const moved = world.pins.filter(within);
+      region.pins = moved.map((pin) => ({ ...pin, id: createId(), x: ((pin.x - bounds.x) / bounds.w) * w, y: ((pin.y - bounds.y) / bounds.h) * h }));
+      world.pins = world.pins.filter((pin) => !within(pin));
+      moved.forEach((pin) => {
+        const map = liveMap(pin.mapId);
+        if (!map) return;
+        // The location follows if it is empty or was the parent region's name.
+        fillHabitat(map, "location", name, world.id === "world" ? "" : world.name);
+        markChanged(map);
+      });
       atlasOf().regions.push(region);
       changed();
       sheetId = region.id;
@@ -922,6 +938,15 @@ const Atlas = (() => {
     select.focus();
   }
 
+  // Sets an ecosystem value where it is empty (or still the value `replaces`, filled in before).
+  function fillHabitat(map, key, value, replaces = "") {
+    if (!value) return;
+    const habitat = habitatSheet(map);
+    const property = habitat.properties.find((entry) => entry.key === key);
+    if (!property) habitat.properties.push({ key, value });
+    else if (!property.value.trim() || (replaces && property.value.trim() === replaces)) property.value = value;
+  }
+
   function placePin(point, mapId) {
     const current = sheet();
     const map = liveMap(mapId);
@@ -932,15 +957,8 @@ const Atlas = (() => {
     // The biome under the pin becomes the ecosystem's habitat type, and the region its location,
     // where those are still empty.
     const biome = biomeAt(current, point.x, point.y);
-    const habitat = habitatSheet(map);
-    const fill = (key, value) => {
-      if (!value) return;
-      const property = habitat.properties.find((entry) => entry.key === key);
-      if (!property) habitat.properties.push({ key, value });
-      else if (!property.value.trim()) property.value = value;
-    };
-    fill("habitatType", biomeName(biome));
-    if (current.id !== "world") fill("location", current.name);
+    fillHabitat(map, "habitatType", biomeName(biome));
+    if (current.id !== "world") fillHabitat(map, "location", current.name);
     markChanged(map);
     changed();
     renderAll();
