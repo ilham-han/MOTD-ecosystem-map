@@ -20,7 +20,7 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 
 - Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
-- Draw a **World map** of the whole world: paint biomes (and rename them), generate one (Pangea, Continents, Archipelago, Island), or upload your own map image and turn its colours into biomes; add names, cut out **regions** (and regions inside regions) for more detail, and pin ecosystem maps where they live, with hints when an ecosystem does not fit its biome.
+- Draw a **World map** of the whole world: paint biomes (and rename them), generate one (Pangea, Continents, Archipelago, Island), or upload your own map image and turn its colours into biomes; shape it with natural patches (forests, seas, deserts), mountain ranges, rivers, polar ice caps and biomes worked out from the climate; add names, cut out **regions** (and regions inside regions) for more detail, and pin ecosystem maps where they live, with hints when an ecosystem does not fit its biome.
 - Describe the whole world (oxygen, gravity, day length, climate…) in the **World** section, with Earth values for comparison, and each map's own ecosystem (habitat type, energy source, light, water…) in the **Ecosystem map** section. Hints point out conditions that life as we know it would struggle with; each can be ignored.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
@@ -221,6 +221,32 @@ maps: **world map → region → smaller region … → ecosystem map**.
   **location** from the region), where those are still empty. Click a pin to open its ecosystem.
   A map has one pin per world or region map; the most detailed one counts for the hints below.
 - Drag (or the middle mouse button) moves the map, the wheel zooms, ↶ / Ctrl+Z undoes.
+
+### Making landscapes
+
+Besides **Paint** and **Fill**, these tools shape a map faster. Each can be undone.
+
+| Tool | What it does |
+|---|---|
+| **⬭ Natural shape** | Drag a box: the chosen biome fills about that much, an ellipse with a warped, noisy edge. A forest, savanna or desert; with *Ocean* a sea or a bay cut into the land; with *Lake* a lake. |
+| **⛰ Mountain range** | Drag a line along the range: mountains follow it with a winding crest, swelling and narrowing, tapered at both ends. **Width** sets how broad; **Snowy peaks** puts ice along the crest. |
+| **〰 River** | *Click a source*: the river runs from there to the nearest sea, lake or river by the easiest way, going round mountains where it can, so a second river can join the first as a tributary. *Draw by hand*: drag from the source to the mouth. Rivers widen toward the mouth; **Width** sets how wide. **Rivers from mountains** starts several rivers at the edges of the mountains, farthest from the sea first (without mountains, on the land farthest from the sea). Right-click a river to remove it. |
+| **Add poles** (world map) | Ice caps with a ragged edge over the top and bottom of the world, on sea and land (sea ice), with tundra on the land beside them. |
+| **Biomes by climate** | Works out every land biome again, as **Generate** does: temperature from latitude (the middle of the world map is the equator; a region knows where it lies on the world), cooler next to mountains; moisture from noise, wetter near the sea; wetlands next to lakes and rivers; mangroves on warm, wet sea coasts. Seas, lakes and mountains stay. |
+
+**Keep seas and lakes** (with Paint, Natural shape and Mountain range) changes land only.
+
+Rivers are lines on top of the biome grid, stored per map with their points and width. The easiest
+way is a least-cost path worked out from the water outward, lowest cost first, the idea behind
+least-cost flow routing in GIS
+([Esri: how Derive Continuous Flow works](https://pro.arcgis.com/en/pro-app/3.4/tool-reference/spatial-analyst/how-derive-continuous-flow-works.htm)).
+The map has no heights, so mountains simply cost more to cross; rivers end where they meet other
+water, as streams join and drain a watershed
+([USGS: watersheds and drainage basins](https://www.usgs.gov/water-science-school/science/watersheds-and-drainage-basins)).
+It is a drawing aid, not hydrology: it does not model rainfall, rain shadows (dry land behind
+mountains, [National Geographic: rain shadow](https://education.nationalgeographic.org/resource/rain-shadow/))
+or rivers that end inland. A new region keeps the parts of its parent's rivers inside it.
+**Generate** removes the rivers, since they would not fit the new land.
 
 ### Biome hints
 

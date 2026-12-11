@@ -12,10 +12,12 @@
  * Stored in the project record (project.data.atlas), so it syncs like the World section:
  *   { world: sheet, regions: [sheet], biomeNames: { biomeKey: name } }
  *   sheet = { id, name, w, h, cells, labels: [{ id, x, y, text, size }], pins: [{ id, x, y, mapId }],
- *             imageId, paintOpacity, parentId?, bounds?, hints? }
+ *             rivers: [{ id, points: [[x, y]…], width }], imageId, paintOpacity, parentId?, bounds?, hints? }
  *   (x, y in cells; a region is cut from its parent sheet, the world or another region, and bounds
  *   is its part of the parent, in the parent's cells.)
  * cells is run-length text: "code*count.code*count…", code = index in BIOMES.
+ * A river runs from its source (first point) to its mouth (last point) and widens on the way;
+ * width is in cells at the mouth.
  * biomeNames holds the project's own names for biomes ("Fungal marsh" for Wetland).
  * hints: "off" turns biome hints off on a sheet and in the regions inside it, for places that
  * follow other rules than Earth's; "on" turns them back on in a region inside one that has them
@@ -42,6 +44,9 @@ const Atlas = (() => {
   ];
   const CODE = Object.fromEntries(BIOMES.map((biome, index) => [biome.key, index]));
   const OCEAN = CODE.ocean;
+  const LAKE = CODE.lake;
+  const MOUNTAIN = CODE.mountain;
+  const isWater = (code) => code === OCEAN || code === LAKE;
   const DEEP = [92, 124, 138];
   const SHALLOW = [134, 172, 178];
   const PX = 6; // canvas pixels per cell
@@ -52,6 +57,9 @@ const Atlas = (() => {
   const MAX_UNDO = 30;
   const MAP_IMAGE_SIDE = 2048;
   const TEMPLATES = ["pangea", "continents", "archipelago", "island", "ocean"];
+  const MAX_RIVERS = 200;
+  const MAX_RIVER_POINTS = 800;
+  const RIVER_COLOR = "rgb(84, 140, 178)";
 
   const viewEl = document.querySelector("#atlas-view");
   const viewport = document.querySelector("#atlas-viewport");
@@ -70,6 +78,10 @@ const Atlas = (() => {
   let tool = "move";
   let brushCode = CODE.grassland;
   let brushSize = 3;
+  let keepWater = false; // painting, natural shapes and mountain ranges leave seas and lakes alone
+  let snowyPeaks = false;
+  let riverMode = "auto"; // auto: click a source, the river finds the sea; draw: drag it by hand
+  let riverWidth = 3; // 1–5
   let template = "continents";
   let gesture = null;
   let pendingPin = null;
@@ -145,6 +157,7 @@ const Atlas = (() => {
           y: clampNumber(pin.y, 0, h, h / 2),
           ...(Number.isInteger(pin.mapIndex) ? { mapIndex: pin.mapIndex } : { mapId: text(pin.mapId) }),
         })),
+      rivers: normalizeRivers(source.rivers, w, h),
       imageId: text(source.imageId),
       paintOpacity: clampNumber(source.paintOpacity, 0, 1, 1),
     };
@@ -161,6 +174,23 @@ const Atlas = (() => {
     if (source.hints === "off" || source.hints === "on") result.hints = source.hints;
     else if (source.hintsOff === true) result.hints = "off";
     return result;
+  }
+
+  const round2 = (value) => Math.round(value * 100) / 100;
+
+  function normalizeRivers(rivers, w, h) {
+    return (Array.isArray(rivers) ? rivers : [])
+      .filter((river) => river && Array.isArray(river.points))
+      .map((river) => ({
+        id: typeof river.id === "string" && river.id ? river.id : createId(),
+        points: river.points
+          .filter((point) => Array.isArray(point) && Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1])))
+          .slice(0, MAX_RIVER_POINTS)
+          .map(([x, y]) => [round2(clampNumber(x, 0, w, 0)), round2(clampNumber(y, 0, h, 0))]),
+        width: round2(clampNumber(river.width, 0.1, 4, 0.6)),
+      }))
+      .filter((river) => river.points.length >= 2)
+      .slice(0, MAX_RIVERS);
   }
 
   function normalizeAtlas(atlas) {
@@ -266,6 +296,7 @@ const Atlas = (() => {
     const atlas = project.data.atlas;
     // Saved by the first version of the switch: hintsOff: true is hints: "off".
     [atlas.world, ...atlas.regions].forEach((current) => {
+      if (!Array.isArray(current.rivers)) current.rivers = []; // saved before rivers
       if (!("hintsOff" in current)) return;
       if (current.hintsOff === true && !current.hints) current.hints = "off";
       delete current.hintsOff;
@@ -298,7 +329,7 @@ const Atlas = (() => {
   }
 
   function snapshot(current = sheet()) {
-    return JSON.stringify({ w: current.w, h: current.h, cells: current.cells, labels: current.labels, pins: current.pins, imageId: current.imageId, paintOpacity: current.paintOpacity });
+    return JSON.stringify({ w: current.w, h: current.h, cells: current.cells, labels: current.labels, pins: current.pins, rivers: current.rivers, imageId: current.imageId, paintOpacity: current.paintOpacity });
   }
 
   function pushUndo(current = sheet()) {
@@ -558,25 +589,32 @@ const Atlas = (() => {
       const ridge = 1 - Math.abs(ridgeNoise(nx * 3.2 * aspect, ny * 3.2, 4) - 0.5) * 2;
       let biome;
       if (ridge > 0.95 && altitude > 0.2 && inland[index] > 1) biome = temperature < 0.2 ? "ice" : "mountain";
-      // Mangroves line warm, wet coasts (they cannot stand frost).
-      else if (inland[index] <= 1 && temperature > 0.72 && moisture > 0.5) biome = "mangrove";
-      else if (temperature < 0.1) biome = "ice";
-      else if (temperature < 0.24) biome = "tundra";
-      else if (temperature < 0.4) biome = moisture > 0.42 ? "taiga" : "grassland";
-      else if (height[index] <= lowland && moisture > 0.6) biome = "wetland";
-      else if (temperature < 0.7) {
-        if (moisture > 0.68) biome = "temperateRainforest";
-        else if (moisture > 0.5) biome = "temperateForest";
-        else if (moisture > 0.36) biome = "grassland";
-        else if (moisture > 0.26) biome = "semiArid";
-        else biome = "desert";
-      } else if (moisture > 0.58) biome = "tropicalRainforest";
-      else if (moisture > 0.42) biome = "savanna";
-      else if (moisture > 0.3) biome = "semiArid";
-      else biome = "desert";
+      else biome = climateBiome(temperature, moisture, height[index] <= lowland, inland[index] <= 1);
       cells[index] = CODE[biome];
     }
     return cells;
+  }
+
+  // Land biome from temperature and moisture (both about 0–1), after the Whittaker diagram.
+  // lowland: low, wet ground (wetland); coast: next to the sea (mangrove where warm and wet).
+  function climateBiome(temperature, moisture, lowland, coast) {
+    // Mangroves line warm, wet coasts (they cannot stand frost).
+    if (coast && temperature > 0.72 && moisture > 0.5) return "mangrove";
+    if (temperature < 0.1) return "ice";
+    if (temperature < 0.24) return "tundra";
+    if (temperature < 0.4) return moisture > 0.42 ? "taiga" : "grassland";
+    if (lowland && moisture > 0.6) return "wetland";
+    if (temperature < 0.7) {
+      if (moisture > 0.68) return "temperateRainforest";
+      if (moisture > 0.5) return "temperateForest";
+      if (moisture > 0.36) return "grassland";
+      if (moisture > 0.26) return "semiArid";
+      return "desert";
+    }
+    if (moisture > 0.58) return "tropicalRainforest";
+    if (moisture > 0.42) return "savanna";
+    if (moisture > 0.3) return "semiArid";
+    return "desert";
   }
 
   // The biome at a point of the world, sampled like the drawing (smooth borders).
@@ -674,7 +712,7 @@ const Atlas = (() => {
   function renderOverlay() {
     const current = sheet();
     const atlas = atlasOf();
-    const parts = [];
+    const parts = [riversSvg(current)];
     childrenOf(current.id, atlas).forEach((region) => {
       if (!region.bounds) return;
       const { x, y, w, h } = region.bounds;
@@ -701,6 +739,35 @@ const Atlas = (() => {
     overlay.innerHTML = parts.join("");
   }
 
+  // Rivers as lines in cell units, wider toward the mouth (drawn in pieces of growing width).
+  function riversSvg(current) {
+    if (!current.rivers.length) return "";
+    const line = (points) => `M${points.map(([x, y]) => `${x} ${y}`).join("L")}`;
+    const rivers = current.rivers.map((river) => {
+      const { points } = river;
+      const last = points.length - 1;
+      const pieces = [];
+      const PIECE = 6;
+      for (let start = 0; start < last; start += PIECE) {
+        const end = Math.min(last, start + PIECE);
+        const width = river.width * (0.5 + 0.5 * ((start + end) / 2 / last));
+        pieces.push(`<path d="${line(points.slice(start, end + 1))}" stroke-width="${width.toFixed(2)}"/>`);
+      }
+      const hit = `<path class="atlas-river-hit" d="${line(points)}" stroke-width="${Math.max(1.4, river.width * 2).toFixed(2)}"/>`;
+      return `<g class="atlas-river" data-river="${escapeHtml(river.id)}">${pieces.join("")}${hit}</g>`;
+    });
+    return `<svg class="atlas-rivers" viewBox="0 0 ${current.w} ${current.h}" width="${current.w * PX}" height="${current.h * PX}" preserveAspectRatio="none" aria-hidden="true" style="--river:${RIVER_COLOR}">${rivers.join("")}</svg>`;
+  }
+
+  // A dashed line drawn while dragging a river or a mountain range.
+  function previewLine(current) {
+    overlay.insertAdjacentHTML(
+      "beforeend",
+      `<svg class="atlas-preview-line" viewBox="0 0 ${current.w} ${current.h}" width="${current.w * PX}" height="${current.h * PX}" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg>`,
+    );
+    return overlay.lastElementChild;
+  }
+
   function renderLegend() {
     const cells = cellsOf();
     const counts = new Uint32Array(BIOMES.length);
@@ -723,6 +790,9 @@ const Atlas = (() => {
     ["move", "✋"],
     ["paint", "🖌"],
     ["fill", "🪣"],
+    ["shape", "⬭"],
+    ["range", "⛰"],
+    ["river", "〰"],
     ["label", "A"],
     ["region", "▭"],
     ["pin", "📍"],
@@ -733,6 +803,9 @@ const Atlas = (() => {
     const current = sheet();
     const inRegion = current.id !== "world";
     const tools = TOOLS;
+    const usesBiome = tool === "paint" || tool === "fill" || tool === "shape";
+    const usesSize = tool === "paint" || tool === "range";
+    const usesKeep = tool === "paint" || tool === "shape" || tool === "range";
     const parent = inRegion ? sheetById(current.parentId || "world", atlas) : null;
     // Regions under their parent, indented by depth.
     const options = [];
@@ -760,15 +833,31 @@ const Atlas = (() => {
           )
           .join("")}
       </div>
-      <div class="atlas-group" ${tool === "paint" || tool === "fill" ? "" : "hidden"}>
-        <label>${escapeHtml(t("biome"))}
+      <div class="atlas-group" ${usesBiome || usesSize || usesKeep ? "" : "hidden"}>
+        ${
+          usesBiome
+            ? `<label>${escapeHtml(t("biome"))}
           <select data-atlas="biome">${BIOMES.map((biome, code) => `<option value="${code}" ${code === brushCode ? "selected" : ""}>${escapeHtml(biomeName(biome.key, atlas))}</option>`).join("")}</select>
         </label>
         <span class="atlas-swatch" style="background:rgb(${BIOMES[brushCode].color.join(",")})"></span>
-        <button type="button" data-atlas="rename-biome" title="${escapeHtml(t("renameBiome"))}" aria-label="${escapeHtml(t("renameBiome"))}">✎</button>
-        <label ${tool === "paint" ? "" : "hidden"}>${escapeHtml(t("brushSize"))}
-          <input type="range" min="1" max="16" value="${brushSize}" data-atlas="brush" />
-        </label>
+        <button type="button" data-atlas="rename-biome" title="${escapeHtml(t("renameBiome"))}" aria-label="${escapeHtml(t("renameBiome"))}">✎</button>`
+            : ""
+        }
+        ${usesSize ? `<label>${escapeHtml(t(tool === "range" ? "rangeWidth" : "brushSize"))} <input type="range" min="1" max="16" value="${brushSize}" data-atlas="brush" /></label>` : ""}
+        ${usesKeep ? `<label class="atlas-check" title="${escapeHtml(t("keepWaterHelp"))}"><input type="checkbox" data-atlas="keep-water" ${keepWater ? "checked" : ""} /> ${escapeHtml(t("keepWater"))}</label>` : ""}
+        ${tool === "range" ? `<label class="atlas-check"><input type="checkbox" data-atlas="snowy" ${snowyPeaks ? "checked" : ""} /> ${escapeHtml(t("snowyPeaks"))}</label>` : ""}
+      </div>
+      <div class="atlas-group" ${tool === "river" ? "" : "hidden"}>
+        <select data-atlas="river-mode" aria-label="${escapeHtml(t("riverMode"))}">
+          <option value="auto" ${riverMode === "auto" ? "selected" : ""}>${escapeHtml(t("riverAuto"))}</option>
+          <option value="draw" ${riverMode === "draw" ? "selected" : ""}>${escapeHtml(t("riverDraw"))}</option>
+        </select>
+        <label>${escapeHtml(t("riverWidth"))} <input type="range" min="1" max="5" value="${riverWidth}" data-atlas="river-width" /></label>
+        <button type="button" data-atlas="rivers-from-mountains" title="${escapeHtml(t("riversFromMountainsHelp"))}">${escapeHtml(t("riversFromMountains"))}</button>
+      </div>
+      <div class="atlas-group">
+        ${inRegion ? "" : `<button type="button" data-atlas="poles" title="${escapeHtml(t("addPolesHelp"))}">${escapeHtml(t("addPoles"))}</button>`}
+        <button type="button" data-atlas="climate" title="${escapeHtml(t("climateBiomesHelp"))}">${escapeHtml(t("climateBiomes"))}</button>
       </div>
       <div class="atlas-group">
         <select data-atlas="template" aria-label="${escapeHtml(t("generateTemplate"))}">
@@ -789,7 +878,7 @@ const Atlas = (() => {
         <button type="button" data-atlas="fit">${escapeHtml(t("zoomFit"))}</button>
       </div>`;
     toolbar.querySelector('[data-atlas="sheet"]').value = current.id;
-    helpEl.textContent = t(`help_${tool}`);
+    helpEl.textContent = t(tool === "river" ? `help_river_${riverMode}` : `help_${tool}`);
     viewEl.dataset.tool = tool;
   }
 
@@ -862,7 +951,7 @@ const Atlas = (() => {
       for (let i = x0; i <= x1; i += 1) {
         const dx = i + 0.5 - x;
         const dy = j + 0.5 - y;
-        if (dx * dx + dy * dy <= radius * radius + 0.25) cells[j * current.w + i] = code;
+        if (dx * dx + dy * dy <= radius * radius + 0.25 && settable(cells, j * current.w + i)) cells[j * current.w + i] = code;
       }
     }
     return { x0, y0, x1: x1 + 1, y1: y1 + 1 };
@@ -940,6 +1029,7 @@ const Atlas = (() => {
       region.labels = world.labels
         .filter((label) => label.x >= bounds.x && label.x <= bounds.x + bounds.w && label.y >= bounds.y && label.y <= bounds.y + bounds.h)
         .map((label) => ({ ...label, id: createId(), x: ((label.x - bounds.x) / bounds.w) * w, y: ((label.y - bounds.y) / bounds.h) * h }));
+      region.rivers = clipRivers(world.rivers, bounds, w, h);
       const worldImage = imageSrc(world.imageId);
       if (worldImage) region.imageId = (await cropImage(worldImage, world, bounds)) || "";
       region.paintOpacity = world.paintOpacity;
@@ -1064,7 +1154,7 @@ const Atlas = (() => {
   async function fitBlankWorld(current, src) {
     if (current.id !== "world") return;
     const blank =
-      !cellsOf(current).some((code) => code !== OCEAN) && !current.labels.length && !current.pins.length && !childrenOf("world").length;
+      !cellsOf(current).some((code) => code !== OCEAN) && !current.labels.length && !current.pins.length && !current.rivers.length && !childrenOf("world").length;
     if (!blank) return;
     try {
       const image = await loadImage(src);
@@ -1257,6 +1347,571 @@ const Atlas = (() => {
     };
   }
 
+  // ---------- Terrain tools: natural shapes, mountain ranges, rivers, poles, climate ----------
+
+  const randomSeed = () => Math.floor(Math.random() * 1e9);
+
+  // Starts an edit of the sheet's cells; finish() stores them if any changed, else drops the undo.
+  function editCells(current, change) {
+    pushUndo(current);
+    const cells = cellsOf(current);
+    const count = change(cells);
+    if (!count) {
+      undoStacks.get(current.id).pop();
+      return 0;
+    }
+    storeCells(current, cells);
+    changed();
+    renderAll();
+    return count;
+  }
+
+  const settable = (cells, index) => !(keepWater && isWater(cells[index]));
+
+  // A natural patch (a forest, a desert, a sea or a bay) filling about the dragged box: an ellipse
+  // with a warped, noisy edge, so it does not look drawn with a ruler.
+  function applyShape(rect, code = brushCode, seed = randomSeed()) {
+    const current = sheet();
+    const left = Math.min(rect.x0, rect.x1);
+    const top = Math.min(rect.y0, rect.y1);
+    const rx = Math.abs(rect.x1 - rect.x0) / 2;
+    const ry = Math.abs(rect.y1 - rect.y0) / 2;
+    if (rx < 1 || ry < 1) return 0;
+    const cx = left + rx;
+    const cy = top + ry;
+    const edge = noise(seed);
+    const warpA = noise(seed + 1);
+    const warpB = noise(seed + 2);
+    const f = 2.4 / Math.max(rx, ry); // a few bays and points around the edge, whatever the size
+    return editCells(current, (cells) => {
+      let count = 0;
+      const j0 = Math.max(0, Math.floor(cy - ry * 1.3));
+      const j1 = Math.min(current.h - 1, Math.ceil(cy + ry * 1.3));
+      const i0 = Math.max(0, Math.floor(cx - rx * 1.3));
+      const i1 = Math.min(current.w - 1, Math.ceil(cx + rx * 1.3));
+      for (let j = j0; j <= j1; j += 1) {
+        for (let i = i0; i <= i1; i += 1) {
+          const x = i + 0.5;
+          const y = j + 0.5;
+          const wx = x + (warpA(x * f, y * f, 3) - 0.5) * rx * 0.5;
+          const wy = y + (warpB(x * f, y * f, 3) - 0.5) * ry * 0.5;
+          const d = Math.hypot((wx - cx) / rx, (wy - cy) / ry);
+          if (d > 0.85 + (edge(x * f * 2, y * f * 2, 4) - 0.5) * 0.6) continue;
+          const index = j * current.w + i;
+          if (!settable(cells, index) || cells[index] === code) continue;
+          cells[index] = code;
+          count += 1;
+        }
+      }
+      return count;
+    });
+  }
+
+  // A mountain range along the dragged line: the crest wanders, the range swells and narrows and
+  // tapers at both ends. Snowy peaks put ice along the crest.
+  function applyRange(a, b, seed = randomSeed()) {
+    const current = sheet();
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length < 2) return 0;
+    const wobble = noise(seed);
+    const swell = noise(seed + 1);
+    const ux = (b.x - a.x) / length;
+    const uy = (b.y - a.y) / length;
+    const half = Math.max(0.8, brushSize / 2);
+    const steps = Math.ceil(length / 0.5);
+    const crest = [];
+    for (let step = 0; step <= steps; step += 1) {
+      const k = step / steps;
+      const ends = Math.sin(Math.PI * k);
+      const off = (wobble(k * length * 0.12, 0.5, 3) - 0.5) * Math.min(length * 0.3, 2 + half * 2) * (0.3 + 0.7 * ends);
+      crest.push({
+        x: a.x + ux * k * length - uy * off,
+        y: a.y + uy * k * length + ux * off,
+        r: half * (0.6 + 0.8 * swell(k * length * 0.2, 3.7, 3)) * (0.35 + 0.65 * Math.sqrt(ends)),
+      });
+    }
+    return editCells(current, (cells) => {
+      const near = new Float32Array(cells.length).fill(9); // distance to the crest / its radius
+      crest.forEach(({ x, y, r }) => {
+        for (let j = Math.max(0, Math.floor(y - r)); j <= Math.min(current.h - 1, Math.ceil(y + r)); j += 1) {
+          for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(current.w - 1, Math.ceil(x + r)); i += 1) {
+            const d = Math.hypot(i + 0.5 - x, j + 0.5 - y) / r;
+            const index = j * current.w + i;
+            if (d < near[index]) near[index] = d;
+          }
+        }
+      });
+      let count = 0;
+      for (let index = 0; index < cells.length; index += 1) {
+        if (near[index] > 1 || !settable(cells, index)) continue;
+        const code = snowyPeaks && near[index] < 0.4 ? CODE.ice : MOUNTAIN;
+        if (cells[index] === code) continue;
+        cells[index] = code;
+        count += 1;
+      }
+      return count;
+    });
+  }
+
+  // ----- Rivers -----
+
+  // Corner cutting (Chaikin) rounds a path of cell centres into a curve; ends stay put.
+  function smoothPath(points, rounds = 2) {
+    let path = points;
+    for (let round = 0; round < rounds && path.length > 2; round += 1) {
+      const next = [path[0]];
+      for (let index = 0; index < path.length - 1; index += 1) {
+        const [x0, y0] = path[index];
+        const [x1, y1] = path[index + 1];
+        if (index > 0) next.push([x0 * 0.75 + x1 * 0.25, y0 * 0.75 + y1 * 0.25]);
+        if (index < path.length - 2) next.push([x0 * 0.25 + x1 * 0.75, y0 * 0.25 + y1 * 0.75]);
+      }
+      next.push(path[path.length - 1]);
+      path = next;
+    }
+    return path;
+  }
+
+  // Fewer points where the path is nearly straight (Ramer–Douglas–Peucker).
+  function simplifyPath(points, tolerance = 0.06) {
+    if (points.length < 3) return points;
+    const keep = new Uint8Array(points.length);
+    keep[0] = 1;
+    keep[points.length - 1] = 1;
+    const stack = [[0, points.length - 1]];
+    while (stack.length) {
+      const [first, last] = stack.pop();
+      const [ax, ay] = points[first];
+      const [bx, by] = points[last];
+      const length = Math.hypot(bx - ax, by - ay) || 1;
+      let worst = -1;
+      let worstAt = -1;
+      for (let index = first + 1; index < last; index += 1) {
+        const [px, py] = points[index];
+        const d = Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length;
+        if (d > worst) {
+          worst = d;
+          worstAt = index;
+        }
+      }
+      if (worst > tolerance) {
+        keep[worstAt] = 1;
+        stack.push([first, worstAt], [worstAt, last]);
+      }
+    }
+    let path = points.filter((point, index) => keep[index]);
+    if (path.length > MAX_RIVER_POINTS) {
+      const stride = path.length / MAX_RIVER_POINTS;
+      path = Array.from({ length: MAX_RIVER_POINTS - 1 }, (unused, index) => path[Math.floor(index * stride)]).concat([path[path.length - 1]]);
+    }
+    return path.map(([x, y]) => [round2(x), round2(y)]);
+  }
+
+  // The cells a river's line passes through.
+  function riverCells(current, rivers = current.rivers) {
+    const marked = new Uint8Array(current.w * current.h);
+    rivers.forEach((river) => {
+      for (let index = 0; index < river.points.length - 1; index += 1) {
+        const [x0, y0] = river.points[index];
+        const [x1, y1] = river.points[index + 1];
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.4));
+        for (let step = 0; step <= steps; step += 1) {
+          const i = Math.min(current.w - 1, Math.max(0, Math.floor(x0 + ((x1 - x0) * step) / steps)));
+          const j = Math.min(current.h - 1, Math.max(0, Math.floor(y0 + ((y1 - y0) * step) / steps)));
+          marked[j * current.w + i] = 1;
+        }
+      }
+    });
+    return marked;
+  }
+
+  // A min-heap of cell indices by cost, for the flow field.
+  function heap() {
+    const items = [];
+    const costs = [];
+    return {
+      get size() {
+        return items.length;
+      },
+      push(item, cost) {
+        let at = items.length;
+        items.push(item);
+        costs.push(cost);
+        while (at > 0) {
+          const parent = (at - 1) >> 1;
+          if (costs[parent] <= costs[at]) break;
+          [items[parent], items[at]] = [items[at], items[parent]];
+          [costs[parent], costs[at]] = [costs[at], costs[parent]];
+          at = parent;
+        }
+      },
+      pop() {
+        const top = items[0];
+        const cost = costs[0];
+        const lastItem = items.pop();
+        const lastCost = costs.pop();
+        if (items.length) {
+          items[0] = lastItem;
+          costs[0] = lastCost;
+          let at = 0;
+          for (;;) {
+            const left = at * 2 + 1;
+            const right = left + 1;
+            let least = at;
+            if (left < items.length && costs[left] < costs[least]) least = left;
+            if (right < items.length && costs[right] < costs[least]) least = right;
+            if (least === at) break;
+            [items[least], items[at]] = [items[at], items[least]];
+            [costs[least], costs[at]] = [costs[at], costs[least]];
+            at = least;
+          }
+        }
+        return { item: top, cost };
+      },
+    };
+  }
+
+  // Where water goes from every land cell: the cheapest way to the sea, a lake or a river already
+  // drawn (it then joins as a tributary). Crossing mountains costs more, so rivers leave ranges
+  // through the lower ground, and a little noise makes them meander. Worked out from the water
+  // outward, lowest cost first, like a least-cost flow routing (README, "World map").
+  function flowField(current, cells, seed) {
+    const { w, h } = current;
+    const onRiver = riverCells(current);
+    const target = new Uint8Array(w * h);
+    const cost = new Float32Array(w * h).fill(Infinity);
+    const next = new Int32Array(w * h).fill(-1);
+    const meander = noise(seed);
+    const queue = heap();
+    for (let index = 0; index < cells.length; index += 1) {
+      if (isWater(cells[index]) || onRiver[index]) {
+        target[index] = isWater(cells[index]) ? 1 : 2;
+        cost[index] = 0;
+        queue.push(index, 0);
+      }
+    }
+    while (queue.size) {
+      const { item: index, cost: at } = queue.pop();
+      if (at > cost[index]) continue;
+      const i = index % w;
+      const j = (index - i) / w;
+      for (let dj = -1; dj <= 1; dj += 1) {
+        for (let di = -1; di <= 1; di += 1) {
+          if (!di && !dj) continue;
+          const x = i + di;
+          const y = j + dj;
+          if (x < 0 || y < 0 || x >= w || y >= h) continue;
+          const other = y * w + x;
+          if (target[other]) continue;
+          const code = cells[other];
+          const rough = 1 + (code === MOUNTAIN ? 3 : code === CODE.ice ? 2 : 0) + meander(x * 0.3, y * 0.3, 2) * 0.9;
+          const total = at + rough * (di && dj ? Math.SQRT2 : 1);
+          if (total < cost[other]) {
+            cost[other] = total;
+            next[other] = index;
+            queue.push(other, total);
+          }
+        }
+      }
+    }
+    return { target, next };
+  }
+
+  // The river from a source point to where its water ends, as smooth points; null if there is
+  // no way to water or the source is in water.
+  function riverFrom(current, cells, field, point, seed) {
+    const { w } = current;
+    let index = Math.floor(point.y) * w + Math.floor(point.x);
+    if (field.target[index] || field.next[index] < 0) return null;
+    const path = [[point.x, point.y]];
+    const wiggle = noise(seed + 7);
+    while (!field.target[index]) {
+      index = field.next[index];
+      if (index < 0) return null;
+      const i = index % w;
+      const j = (index - i) / w;
+      path.push([i + 0.5 + (wiggle(i * 0.3, j * 0.3, 2) - 0.5) * 0.8, j + 0.5 + (wiggle(j * 0.3 + 40, i * 0.3, 2) - 0.5) * 0.8]);
+    }
+    // A tributary meets the river it joins exactly.
+    if (field.target[index] === 2) {
+      let best = null;
+      let bestDistance = Infinity;
+      const [ex, ey] = path[path.length - 1];
+      current.rivers.forEach((river) =>
+        river.points.forEach(([x, y]) => {
+          const d = Math.hypot(x - ex, y - ey);
+          if (d < bestDistance) {
+            bestDistance = d;
+            best = [x, y];
+          }
+        }),
+      );
+      if (best && bestDistance < 2) path[path.length - 1] = best;
+    }
+    if (path.length < 3) return null;
+    // Every other cell, so the grid's stair steps round off into bends.
+    const sparse = path.filter((point, at) => at === 0 || at === path.length - 1 || at % 2 === 0);
+    return simplifyPath(smoothPath(sparse, 3));
+  }
+
+  const hasWater = (current, cells) => current.rivers.length > 0 || cells.some(isWater);
+
+  function addRiver(current, points, width) {
+    current.rivers.push({ id: createId(), points, width: round2(width) });
+  }
+
+  // Auto mode: a click on land sends a river from there to the nearest water by the easiest way.
+  function riverFromClick(point, seed = randomSeed()) {
+    const current = sheet();
+    const cells = cellsOf(current);
+    if (!hasWater(current, cells)) {
+      window.alert(t("noWaterForRiver"));
+      return false;
+    }
+    if (current.rivers.length >= MAX_RIVERS) return false;
+    const points = riverFrom(current, cells, flowField(current, cells, seed), point, seed);
+    if (!points) {
+      window.alert(t("noRiverPath"));
+      return false;
+    }
+    pushUndo(current);
+    addRiver(current, points, riverWidth * 0.3);
+    changed();
+    renderAll();
+    return true;
+  }
+
+  // Several rivers springing from the edges of mountain ranges (or, without mountains, from the
+  // land farthest from the sea), spread apart. Later ones may join earlier ones.
+  function riversFromMountains(seed = randomSeed()) {
+    const current = sheet();
+    const { w, h } = current;
+    const cells = cellsOf(current);
+    if (!hasWater(current, cells)) {
+      window.alert(t("noWaterForRiver"));
+      return 0;
+    }
+    const rand = random(seed);
+    const onRiver = riverCells(current);
+    const land = (index) => !isWater(cells[index]) && !onRiver[index];
+    const inland = coastDistance(cells.map((code) => (isWater(code) ? 1 : OCEAN)), w, h, 40);
+    const sources = [];
+    for (let index = 0; index < cells.length; index += 1) {
+      if (cells[index] !== MOUNTAIN || onRiver[index]) continue;
+      const i = index % w;
+      const edge = [i > 0 ? index - 1 : -1, i < w - 1 ? index + 1 : -1, index - w, index + w].some(
+        (other) => other >= 0 && other < cells.length && cells[other] !== MOUNTAIN && cells[other] !== CODE.ice && land(other),
+      );
+      if (edge) sources.push(index);
+    }
+    if (!sources.length) {
+      for (let index = 0; index < cells.length; index += 1) if (land(index) && inland[index] >= 4) sources.push(index);
+    }
+    if (!sources.length) {
+      window.alert(t("noRiverSources"));
+      return 0;
+    }
+    // Far from the sea first (long rivers), with some chance, then keep sources `spacing` apart.
+    const score = new Map(sources.map((index) => [index, inland[index] + rand() * 6]));
+    sources.sort((a, b) => score.get(b) - score.get(a));
+    const spacing = Math.max(6, (w + h) / 14);
+    const wanted = Math.max(2, Math.round((w + h) / 50));
+    const chosen = [];
+    sources.forEach((index) => {
+      if (chosen.length >= wanted) return;
+      const x = index % w;
+      const y = (index - x) / w;
+      if (chosen.every(([cx, cy]) => Math.hypot(cx - x, cy - y) >= spacing)) chosen.push([x, y]);
+    });
+    pushUndo(current);
+    let count = 0;
+    chosen.forEach(([x, y], position) => {
+      if (current.rivers.length >= MAX_RIVERS) return;
+      const field = flowField(current, cells, seed + position);
+      const points = riverFrom(current, cells, field, { x: x + 0.5, y: y + 0.5 }, seed + position);
+      if (!points || points.length < 3) return;
+      addRiver(current, points, riverWidth * 0.3);
+      count += 1;
+    });
+    if (!count) {
+      undoStacks.get(current.id).pop();
+      window.alert(t("noRiverPath"));
+      return 0;
+    }
+    changed();
+    renderAll();
+    return count;
+  }
+
+  // Draw mode: the dragged line, rounded. Drawn from the source to the mouth.
+  function riverFromDrawing(points) {
+    const current = sheet();
+    let length = 0;
+    for (let index = 1; index < points.length; index += 1) length += Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]);
+    if (points.length < 2 || length < 1 || current.rivers.length >= MAX_RIVERS) return false;
+    pushUndo(current);
+    addRiver(current, simplifyPath(smoothPath(points, 2), 0.04), riverWidth * 0.3);
+    changed();
+    renderAll();
+    return true;
+  }
+
+  // The part of a segment inside a box (Liang–Barsky), or null.
+  function clipSegment([x0, y0], [x1, y1], box) {
+    let t0 = 0;
+    let t1 = 1;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const checks = [
+      [-dx, x0 - box.x],
+      [dx, box.x + box.w - x0],
+      [-dy, y0 - box.y],
+      [dy, box.y + box.h - y0],
+    ];
+    for (const [p, q] of checks) {
+      if (p === 0) {
+        if (q < 0) return null;
+      } else {
+        const r = q / p;
+        if (p < 0) t0 = Math.max(t0, r);
+        else t1 = Math.min(t1, r);
+        if (t0 > t1) return null;
+      }
+    }
+    return [
+      [x0 + dx * t0, y0 + dy * t0],
+      [x0 + dx * t1, y0 + dy * t1],
+    ];
+  }
+
+  // The parent's rivers inside a new region, in the region's cells, a little wider as it is larger.
+  function clipRivers(rivers, bounds, w, h) {
+    const k = w / bounds.w;
+    const toRegion = ([x, y]) => [round2(((x - bounds.x) / bounds.w) * w), round2(((y - bounds.y) / bounds.h) * h)];
+    const result = [];
+    rivers.forEach((river) => {
+      let run = [];
+      const flush = () => {
+        if (run.length >= 2) result.push({ id: createId(), points: simplifyPath(run.map(toRegion), 0.02), width: round2(Math.min(2.5, Math.max(river.width, river.width * k * 0.35))) });
+        run = [];
+      };
+      for (let index = 0; index < river.points.length - 1; index += 1) {
+        const p = river.points[index];
+        const q = river.points[index + 1];
+        const part = clipSegment(p, q, bounds);
+        if (!part) {
+          flush();
+          continue;
+        }
+        const last = run[run.length - 1];
+        if (!last || Math.hypot(last[0] - part[0][0], last[1] - part[0][1]) > 1e-6) {
+          flush();
+          run.push(part[0]);
+        }
+        run.push(part[1]);
+        if (part[1][0] !== q[0] || part[1][1] !== q[1]) flush();
+      }
+      flush();
+    });
+    return result;
+  }
+
+  // ----- Poles and climate -----
+
+  // Ice caps over the top and bottom of the world, sea included (sea ice), with a ragged edge,
+  // and a band of tundra on the land next to them.
+  function addPoles(seed = randomSeed()) {
+    const current = sheet();
+    if (current.id !== "world") return 0;
+    const { w, h } = current;
+    const edge = noise(seed);
+    const band = noise(seed + 1);
+    return editCells(current, (cells) => {
+      let count = 0;
+      const set = (index, code) => {
+        if (cells[index] === code) return;
+        cells[index] = code;
+        count += 1;
+      };
+      for (let i = 0; i < w; i += 1) {
+        [0, 1].forEach((side) => {
+          const cap = h * (0.04 + 0.06 * edge(i * 0.05, side * 7.3, 4));
+          const tundra = cap + h * (0.03 + 0.05 * band(i * 0.05, side * 7.3, 3));
+          for (let depth = 0; depth < tundra && depth < h / 2; depth += 1) {
+            const j = side ? h - 1 - depth : depth;
+            const index = j * w + i;
+            if (depth < cap) set(index, CODE.ice);
+            else if (!isWater(cells[index]) && cells[index] !== MOUNTAIN && cells[index] !== CODE.ice) set(index, CODE.tundra);
+          }
+        });
+      }
+      return count;
+    });
+  }
+
+  // How a sheet's cells sit on the world: world x = x0 + x * sx (and y), through the regions'
+  // bounds, so a region knows its latitude.
+  function onWorld(current, atlas = atlasOf()) {
+    let x0 = 0;
+    let y0 = 0;
+    let sx = 1;
+    let sy = 1;
+    let at = current;
+    while (at.id !== "world" && at.bounds) {
+      const k = at.bounds.w / at.w;
+      const l = at.bounds.h / at.h;
+      x0 = at.bounds.x + x0 * k;
+      y0 = at.bounds.y + y0 * l;
+      sx *= k;
+      sy *= l;
+      at = parentOf(at, atlas);
+      if (!at) break;
+    }
+    return { x0, y0, sx, sy };
+  }
+
+  // Land biomes worked out again from the climate: temperature from latitude (the middle of the
+  // world is the equator), cooler next to mountains; moisture from noise, wetter near the sea;
+  // wetlands by lakes and rivers; mangroves on warm wet coasts. Seas, lakes and mountains stay.
+  function climateBiomes(seed = randomSeed()) {
+    const current = sheet();
+    const atlas = atlasOf();
+    const { w, h } = current;
+    const world = atlas.world;
+    const place = onWorld(current, atlas);
+    const aspect = world.w / world.h;
+    const moistNoise = noise(seed);
+    const tempNoise = noise(seed + 1);
+    const detail = noise(seed + 2);
+    return editCells(current, (cells) => {
+      const fromWater = coastDistance(cells.map((code) => (isWater(code) ? 1 : OCEAN)), w, h, 12);
+      const fromSea = coastDistance(cells.map((code) => (code === OCEAN ? 1 : OCEAN)), w, h, 4);
+      const fromMountain = coastDistance(cells.map((code) => (code === MOUNTAIN ? 1 : OCEAN)), w, h, 5);
+      const onRiver = riverCells(current);
+      const fresh = coastDistance(cells.map((code, index) => (code === LAKE || onRiver[index] ? 1 : OCEAN)), w, h, 4);
+      let count = 0;
+      for (let index = 0; index < cells.length; index += 1) {
+        const code = cells[index];
+        if (isWater(code) || code === MOUNTAIN) continue;
+        const i = index % w;
+        const j = (index - i) / w;
+        const wx = (place.x0 + (i + 0.5) * place.sx) / world.w;
+        const wy = (place.y0 + (j + 0.5) * place.sy) / world.h;
+        const temperature =
+          1 - Math.abs(wy - 0.5) * 2.1 - (fromMountain[index] <= 2 ? 0.12 : fromMountain[index] <= 4 ? 0.06 : 0) + (tempNoise(wx * 3 * aspect, wy * 3, 3) - 0.5) * 0.18;
+        const moisture = Math.min(
+          1,
+          moistNoise(wx * 2.6 * aspect, wy * 2.6, 3) * 1.25 + Math.max(0, 0.22 - fromWater[index] * 0.025) - 0.14 + (detail(i * 0.08, j * 0.08, 3) - 0.5) * 0.12,
+        );
+        const biome = CODE[climateBiome(temperature, moisture, fresh[index] <= 2, fromSea[index] <= 1)];
+        if (biome === code) continue;
+        cells[index] = biome;
+        count += 1;
+      }
+      return count;
+    });
+  }
+
   // ---------- Pointer ----------
 
   function startGesture(event) {
@@ -1300,6 +1955,21 @@ const Atlas = (() => {
       gesture = { kind: "paint", cells, last: point, ...state };
       const box = paintAt(current, cells, point.x, point.y, brushCode);
       drawRect(current, cells, box.x0 - 7, box.y0 - 7, box.x1 + 7, box.y1 + 7);
+      return;
+    }
+    if (tool === "shape" && inside(current, point)) {
+      const preview = document.createElement("div");
+      preview.className = "atlas-shape-preview";
+      overlay.appendChild(preview);
+      gesture = { kind: "shape", rect: { x0: point.x, y0: point.y, x1: point.x, y1: point.y }, preview, ...state };
+      return;
+    }
+    if (tool === "range" && inside(current, point)) {
+      gesture = { kind: "range", from: point, to: point, preview: previewLine(current), ...state };
+      return;
+    }
+    if (tool === "river" && riverMode === "draw" && inside(current, point)) {
+      gesture = { kind: "river", points: [[point.x, point.y]], preview: previewLine(current), ...state };
       return;
     }
     if (tool === "region" && inside(current, point)) {
@@ -1347,7 +2017,18 @@ const Atlas = (() => {
       }
       gesture.last = point;
       drawRect(current, gesture.cells, box.x0 - 7, box.y0 - 7, box.x1 + 7, box.y1 + 7);
-    } else if (gesture.kind === "region") {
+    } else if (gesture.kind === "range") {
+      gesture.to = { x: Math.min(current.w, Math.max(0, point.x)), y: Math.min(current.h, Math.max(0, point.y)) };
+      gesture.preview.firstElementChild.setAttribute("points", `${gesture.from.x},${gesture.from.y} ${gesture.to.x},${gesture.to.y}`);
+    } else if (gesture.kind === "river") {
+      const [lx, ly] = gesture.points[gesture.points.length - 1];
+      const x = Math.min(current.w, Math.max(0, point.x));
+      const y = Math.min(current.h, Math.max(0, point.y));
+      if (Math.hypot(x - lx, y - ly) >= 0.35) {
+        gesture.points.push([x, y]);
+        gesture.preview.firstElementChild.setAttribute("points", gesture.points.map((p) => p.join(",")).join(" "));
+      }
+    } else if (gesture.kind === "region" || gesture.kind === "shape") {
       gesture.rect.x1 = Math.min(current.w, Math.max(0, point.x));
       gesture.rect.y1 = Math.min(current.h, Math.max(0, point.y));
       const { x0, y0, x1, y1 } = gesture.rect;
@@ -1394,6 +2075,21 @@ const Atlas = (() => {
       createRegion(done.rect);
       return;
     }
+    if (done.kind === "shape") {
+      done.preview.remove();
+      applyShape(done.rect);
+      return;
+    }
+    if (done.kind === "range") {
+      done.preview.remove();
+      applyRange(done.from, done.to);
+      return;
+    }
+    if (done.kind === "river") {
+      done.preview.remove();
+      riverFromDrawing(done.points);
+      return;
+    }
     if (done.moved || !event || event.type !== "pointerup") return;
     // A click.
     const regionEl = done.target.closest(".atlas-region");
@@ -1422,6 +2118,8 @@ const Atlas = (() => {
       addLabel(done.point);
     } else if (tool === "pin") {
       askPin(done.point);
+    } else if (tool === "river" && riverMode === "auto") {
+      riverFromClick(done.point);
     }
   }
 
@@ -1529,13 +2227,15 @@ const Atlas = (() => {
     const current = sheet();
     const labelEl = event.target.closest(".atlas-label");
     const pinEl = event.target.closest(".atlas-pin");
-    if (!labelEl && !pinEl) return;
+    const riverEl = event.target.closest(".atlas-river");
+    if (!labelEl && !pinEl && !riverEl) return;
     event.preventDefault();
-    const message = labelEl ? t("removeLabelConfirm") : t("removePinConfirm");
+    const message = labelEl ? t("removeLabelConfirm") : pinEl ? t("removePinConfirm") : t("removeRiverConfirm");
     if (!window.confirm(message)) return;
     pushUndo(current);
     if (labelEl) current.labels = current.labels.filter((label) => label.id !== labelEl.dataset.label);
     if (pinEl) current.pins = current.pins.filter((pin) => pin.id !== pinEl.dataset.pin);
+    if (riverEl && !labelEl && !pinEl) current.rivers = current.rivers.filter((river) => river.id !== riverEl.dataset.river);
     changed();
     renderAll();
   });
@@ -1557,10 +2257,11 @@ const Atlas = (() => {
       views.set(current.id, fitView(current));
       applyView();
     } else if (action === "generate") {
-      const painted = cellsOf(current).some((code) => code !== OCEAN);
+      const painted = cellsOf(current).some((code) => code !== OCEAN) || current.rivers.length;
       if (painted && !window.confirm(t("generateConfirm"))) return;
       pushUndo(current);
       storeCells(current, generate(template, current.w, current.h, Math.floor(Math.random() * 1e9)));
+      current.rivers = []; // they would not fit the new land
       changed();
       renderAll(true);
     } else if (action === "remove-image") {
@@ -1591,6 +2292,12 @@ const Atlas = (() => {
       renameBiome(BIOMES[brushCode].key);
     } else if (action === "from-image") {
       askImageColors();
+    } else if (action === "rivers-from-mountains") {
+      riversFromMountains();
+    } else if (action === "poles") {
+      addPoles();
+    } else if (action === "climate") {
+      if (window.confirm(t("climateBiomesConfirm"))) climateBiomes();
     }
   });
 
@@ -1606,6 +2313,11 @@ const Atlas = (() => {
     }
     else if (action === "biome") {
       brushCode = Number(field.value);
+      renderToolbar();
+    } else if (action === "keep-water") keepWater = field.checked;
+    else if (action === "snowy") snowyPeaks = field.checked;
+    else if (action === "river-mode") {
+      riverMode = field.value === "draw" ? "draw" : "auto";
       renderToolbar();
     } else if (action === "template") template = field.value;
     else if (action === "image" && field.files[0]) {
@@ -1629,6 +2341,7 @@ const Atlas = (() => {
     const field = event.target;
     const current = sheet();
     if (field.dataset.atlas === "brush") brushSize = Number(field.value);
+    if (field.dataset.atlas === "river-width") riverWidth = Number(field.value);
     if (field.dataset.atlas === "opacity") {
       current.paintOpacity = Number(field.value) / 100;
       canvasEl.style.opacity = String(current.paintOpacity);
@@ -1702,6 +2415,7 @@ const Atlas = (() => {
     encode,
     decode,
     // for tests
-    _state: () => ({ sheetId, tool, brushCode, brushSize, template }),
+    _state: () => ({ sheetId, tool, brushCode, brushSize, template, keepWater, snowyPeaks, riverMode, riverWidth }),
+    _tools: { applyShape, applyRange, riverFromClick, riversFromMountains, addPoles, climateBiomes, clipRivers, onWorld, smoothPath, simplifyPath },
   };
 })();

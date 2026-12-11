@@ -1443,6 +1443,9 @@ button:hover,
 .atlas-view[data-tool="paint"] .atlas-viewport,
 .atlas-view[data-tool="fill"] .atlas-viewport,
 .atlas-view[data-tool="region"] .atlas-viewport,
+.atlas-view[data-tool="shape"] .atlas-viewport,
+.atlas-view[data-tool="range"] .atlas-viewport,
+.atlas-view[data-tool="river"] .atlas-viewport,
 .atlas-view[data-tool="pin"] .atlas-viewport {
   cursor: crosshair;
 }
@@ -1498,6 +1501,9 @@ button:hover,
 .atlas-view[data-tool="paint"] .atlas-label,
 .atlas-view[data-tool="fill"] .atlas-label,
 .atlas-view[data-tool="region"] .atlas-label,
+.atlas-view[data-tool="shape"] .atlas-label,
+.atlas-view[data-tool="range"] .atlas-label,
+.atlas-view[data-tool="river"] .atlas-label,
 .atlas-view[data-tool="pin"] .atlas-label {
   pointer-events: none;
 }
@@ -1506,6 +1512,48 @@ button:hover,
   cursor: move;
   outline: 1px dashed rgba(255, 250, 240, 0.6);
   outline-offset: 4px;
+}
+
+/* Rivers, in cell units (the SVG's viewBox is the sheet's grid). */
+.atlas-rivers,
+.atlas-preview-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.atlas-rivers path {
+  fill: none;
+  stroke: var(--river);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.atlas-rivers .atlas-river-hit {
+  stroke: transparent;
+}
+
+.atlas-view[data-tool="river"] .atlas-river .atlas-river-hit {
+  cursor: context-menu;
+  pointer-events: stroke;
+}
+
+.atlas-preview-line polyline {
+  fill: none;
+  stroke: rgba(255, 250, 240, 0.9);
+  stroke-width: 0.35;
+  stroke-dasharray: 1 0.7;
+  stroke-linecap: round;
+}
+
+.atlas-shape-preview {
+  position: absolute;
+  border: 3px dashed rgba(255, 250, 240, 0.85);
+  border-radius: 50%;
+  background: rgba(255, 250, 240, 0.08);
+  pointer-events: none;
 }
 
 .atlas-region,
@@ -1531,14 +1579,16 @@ button:hover,
   transform-origin: 0 0;
 }
 
-.atlas-hints-toggle {
+.atlas-hints-toggle,
+.atlas-check {
   display: inline-flex;
   gap: 6px;
   align-items: center;
   white-space: nowrap;
 }
 
-.atlas-hints-toggle input {
+.atlas-hints-toggle input,
+.atlas-check input {
   width: auto;
 }
 
