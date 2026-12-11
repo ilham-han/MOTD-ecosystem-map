@@ -2061,7 +2061,8 @@ const CLIMATE_CHECKS = [
 // world's values describe the whole planet, not this place). A hint needs every biome near the
 // pin to disagree.
 function biomeHints(habitat, place) {
-  if (!place) return [];
+  // Biome hints can be turned off for a region (or the world) that follows other rules than Earth's.
+  if (!place || place.hintsOff) return [];
   const own = {};
   habitat.properties.forEach((property) => {
     if (property.value.trim()) own[property.key] = property.value.trim();

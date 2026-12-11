@@ -12,11 +12,13 @@
  * Stored in the project record (project.data.atlas), so it syncs like the World section:
  *   { world: sheet, regions: [sheet], biomeNames: { biomeKey: name } }
  *   sheet = { id, name, w, h, cells, labels: [{ id, x, y, text, size }], pins: [{ id, x, y, mapId }],
- *             imageId, paintOpacity, parentId?, bounds? }
+ *             imageId, paintOpacity, parentId?, bounds?, hintsOff? }
  *   (x, y in cells; a region is cut from its parent sheet, the world or another region, and bounds
  *   is its part of the parent, in the parent's cells.)
  * cells is run-length text: "code*count.code*count…", code = index in BIOMES.
  * biomeNames holds the project's own names for biomes ("Fungal marsh" for Wetland).
+ * hintsOff on a sheet turns biome hints off there and in every region inside it, for places
+ * that follow other rules than Earth's.
  */
 const Atlas = (() => {
   // Index = stored code: never reorder, only append.
@@ -155,6 +157,7 @@ const Atlas = (() => {
       };
     }
     if (typeof source.parentId === "string" && source.parentId) result.parentId = source.parentId;
+    if (source.hintsOff === true) result.hintsOff = true;
     return result;
   }
 
@@ -224,6 +227,18 @@ const Atlas = (() => {
       parent = parent === "world" ? null : (sheetById(parent, atlas) || {}).parentId || "world";
     }
     return depth;
+  }
+
+  // The sheet that turns biome hints off here: the highest of this one and those it was cut from
+  // (a parent that has them off decides for everything inside it), else null.
+  function hintsOffBy(current, atlas = atlasOf()) {
+    let found = null;
+    let at = current;
+    while (at) {
+      if (at.hintsOff) found = at;
+      at = at.id === "world" ? null : sheetById(at.parentId || "world", atlas);
+    }
+    return found;
   }
 
   // World › Region › Smaller region
@@ -655,7 +670,7 @@ const Atlas = (() => {
       [region, ...descendantsOf(region.id, atlas)].forEach((inner) => inner.pins.forEach((pin) => liveMap(pin.mapId) && pinned.add(pin.mapId)));
       const count = pinned.size ? ` <small aria-label="${escapeHtml(t("regionPins", { count: pinned.size }))}">📍${pinned.size}</small>` : "";
       parts.push(
-        `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}${count}</span></button>`,
+        `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}${count}${region.hintsOff ? ` <small title="${escapeHtml(t("biomeHintsOffHere"))}">🔕</small>` : ""}</span></button>`,
       );
     });
     current.labels.forEach((label) => {
@@ -722,6 +737,7 @@ const Atlas = (() => {
           ${options.join("")}
         </select>
         ${inRegion ? `<button type="button" data-atlas="rename-region">${escapeHtml(t("renameRegion"))}</button><button type="button" class="danger" data-atlas="delete-region">${escapeHtml(t("delete"))}</button>` : ""}
+        ${hintsToggle(current, atlas)}
       </div>
       <div class="atlas-group atlas-tools" role="radiogroup" aria-label="${escapeHtml(t("atlasTools"))}">
         ${tools
@@ -762,6 +778,15 @@ const Atlas = (() => {
     toolbar.querySelector('[data-atlas="sheet"]').value = current.id;
     helpEl.textContent = t(`help_${tool}`);
     viewEl.dataset.tool = tool;
+  }
+
+  // "Biome hints" on or off for this sheet; off and locked when a sheet it was cut from has them off.
+  function hintsToggle(current, atlas) {
+    const by = hintsOffBy(current, atlas);
+    const inherited = by && by !== current;
+    const name = by && (by.id === "world" ? t("atlasWorld") : by.name);
+    const title = inherited ? t("biomeHintsInherited", { name }) : t("biomeHintsHelp");
+    return `<label class="atlas-hints-toggle" title="${escapeHtml(title)}"><input type="checkbox" data-atlas="biome-hints" ${by ? "" : "checked"} ${inherited ? "disabled" : ""} /> ${escapeHtml(t("biomeHints"))}</label>`;
   }
 
   function renderImage() {
@@ -1185,7 +1210,15 @@ const Atlas = (() => {
       for (let x = Math.max(0, i - 2); x <= Math.min(current.w - 1, i + 2); x += 1) nearby.add(BIOMES[cells[y * current.w + x]].key);
     }
     const key = BIOMES[cells[j * current.w + i]].key;
-    return { key, name: biomeName(key, atlas), place: pathOf(current, atlas).join(" › "), nearby: [...nearby], names: { ...atlas.biomeNames } };
+    const off = hintsOffBy(current, atlas);
+    return {
+      key,
+      name: biomeName(key, atlas),
+      place: pathOf(current, atlas).join(" › "),
+      nearby: [...nearby],
+      names: { ...atlas.biomeNames },
+      hintsOff: off ? pathOf(off, atlas).join(" › ") : "",
+    };
   }
 
   // ---------- Pointer ----------
@@ -1530,6 +1563,12 @@ const Atlas = (() => {
     const current = sheet();
     const action = field.dataset.atlas;
     if (action === "sheet") showSheet(field.value);
+    else if (action === "biome-hints") {
+      if (field.checked) delete current.hintsOff;
+      else current.hintsOff = true;
+      changed();
+      renderAll();
+    }
     else if (action === "biome") {
       brushCode = Number(field.value);
       renderToolbar();

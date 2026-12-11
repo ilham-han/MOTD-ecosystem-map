@@ -238,6 +238,11 @@ cells next to a land pin are left out: the sea does not change the land's climat
 The 5 °C margin and the word lists are this app's choices, made to avoid false alarms; the
 ranges are textbook approximations of the Whittaker diagram, not hard limits.
 
+For a place that follows other rules than Earth's (magic, another atmosphere), untick **Biome
+hints** in the toolbar of that region, or of the world map for the whole world. Regions inside
+follow it (their box locked, with the reason in its tooltip), and its box on the parent shows 🔕.
+Only biome hints are turned off; the other Worldbuilding checks stay.
+
 The world map is saved in the project (as `atlas`, with the biome names), synced, copied by **Duplicate project** and kept
 in exported files (images inline, pins by map position). The code is in `atlas.js`.
 

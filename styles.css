@@ -1531,6 +1531,21 @@ button:hover,
   transform-origin: 0 0;
 }
 
+.atlas-hints-toggle {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.atlas-hints-toggle input {
+  width: auto;
+}
+
+.atlas-hints-toggle:has(input:disabled) {
+  opacity: 0.6;
+}
+
 .atlas-region small {
   margin-inline-start: 4px;
   font-size: 0.85em;
