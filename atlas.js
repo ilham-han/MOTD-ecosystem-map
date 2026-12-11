@@ -13,7 +13,7 @@
  *   { world: sheet, regions: [sheet], biomeNames: { biomeKey: name } }
  *   sheet = { id, name, w, h, cells, labels: [{ id, x, y, text, size }], pins: [{ id, x, y, mapId }],
  *             rivers: [{ id, points: [[x, y]…], width }], imageId, paintOpacity, parentId?, bounds?, hints?,
- *             symbols: [{ id, x, y, kind, size }], style?, decor? }
+ *             symbols: [{ id, x, y, kind, size, rotate, flip }], style?, decor? }
  *   (x, y in cells; a region is cut from its parent sheet, the world or another region, and bounds
  *   is its part of the parent, in the parent's cells.)
  * cells is run-length text: "code*count.code*count…", code = index in BIOMES.
@@ -89,6 +89,9 @@ const Atlas = (() => {
   let riverWidth = 3; // 1–5
   let symbolKind = "volcano";
   let symbolSize = 5; // cells
+  let symbolRotate = 0; // degrees
+  let symbolFlip = false; // mirrored left to right
+  let selectedSymbol = null; // id of the symbol the panel edits (Symbol tool)
   let template = "continents";
   let gesture = null;
   let pendingPin = null;
@@ -187,6 +190,8 @@ const Atlas = (() => {
           y: round2(clampNumber(symbol.y, 0, h, h / 2)),
           kind: symbol.kind,
           size: round2(clampNumber(symbol.size, 1, 30, 5)),
+          rotate: ((Math.round(clampNumber(symbol.rotate, -720, 720, 0)) % 360) + 360) % 360,
+          flip: symbol.flip === true,
         })),
       imageId: text(source.imageId),
       paintOpacity: clampNumber(source.paintOpacity, 0, 1, 1),
@@ -1168,8 +1173,9 @@ const Atlas = (() => {
     const symbolInk = rgb(INK[styleOf(current)] || [45, 40, 32]);
     current.symbols.forEach((symbol) => {
       if (symbol.kind.startsWith(CUSTOM) && !imageSrc((customOf(symbol.kind) || {}).imageId)) return;
+      const classes = `atlas-symbol${symbol.kind.startsWith(CUSTOM) ? " is-custom" : ""}${tool === "symbol" && symbol.id === selectedSymbol ? " is-selected" : ""}`;
       parts.push(
-        `<div class="atlas-symbol${symbol.kind.startsWith(CUSTOM) ? " is-custom" : ""}" data-symbol="${escapeHtml(symbol.id)}" title="${escapeHtml(symbolName(symbol.kind))}" style="left:${symbol.x * PX}px;top:${symbol.y * PX}px;width:${symbol.size * PX}px;height:${symbol.size * PX}px;color:${symbolInk}">${symbolSvg(symbol.kind)}</div>`,
+        `<div class="${classes}" data-symbol="${escapeHtml(symbol.id)}" title="${escapeHtml(symbolName(symbol.kind))}" style="${symbolStyle(symbol)};color:${symbolInk}">${symbolSvg(symbol.kind)}</div>`,
       );
     });
     current.labels.forEach((label) => {
@@ -1351,6 +1357,7 @@ const Atlas = (() => {
       });
     addOptions("world", 1);
     const undoable = (undoStacks.get(current.id) || []).length;
+    const chosen = chosenSymbol(current);
     toolbar.innerHTML = `
       <div class="atlas-panel-head">
         <strong>${escapeHtml(t("atlasPanel"))}</strong>
@@ -1412,7 +1419,10 @@ const Atlas = (() => {
         <label class="file-button"><span>${escapeHtml(t("uploadIcon"))}</span><input type="file" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" data-atlas="symbol-upload" /></label>
         ${customOf(symbolKind, atlas) ? `<button type="button" data-atlas="symbol-rename">${escapeHtml(t("renameIcon"))}</button> <button type="button" data-atlas="symbol-remove">${escapeHtml(t("removeIcon"))}</button>` : ""}
         <p class="atlas-note">${escapeHtml(t("uploadIconHelp"))}</p>
-        <label>${escapeHtml(t("symbolSize"))} <input type="range" min="2" max="16" value="${symbolSize}" data-atlas="symbol-size" /></label>
+        ${chosen ? `<p class="atlas-chosen"><strong>${escapeHtml(t("selectedSymbol", { name: symbolName(chosen.kind, atlas) }))}</strong> <button type="button" data-atlas="symbol-deselect">${escapeHtml(t("deselectSymbol"))}</button></p>` : ""}
+        <label>${escapeHtml(t("symbolSize"))} <input type="range" min="1" max="20" step="0.5" value="${symbolSize}" data-atlas="symbol-size" /></label>
+        <label>${escapeHtml(t("symbolRotate"))} <input type="range" min="0" max="345" step="15" value="${symbolRotate}" data-atlas="symbol-rotate" /> <output data-symbol-angle>${symbolRotate}°</output></label>
+        <button type="button" data-atlas="symbol-flip" aria-pressed="${symbolFlip}">⇋ ${escapeHtml(t("symbolFlip"))}</button>
       </div>
       <div class="atlas-group" ${tool === "river" ? "" : "hidden"}>
         <h3 class="atlas-heading">${escapeHtml(t("tool_river"))}</h3>
@@ -1619,7 +1629,15 @@ const Atlas = (() => {
       region.rivers = clipRivers(world.rivers, bounds, w, h);
       region.symbols = world.symbols
         .filter((symbol) => symbol.x >= bounds.x && symbol.x <= bounds.x + bounds.w && symbol.y >= bounds.y && symbol.y <= bounds.y + bounds.h)
-        .map((symbol) => ({ ...symbol, id: createId(), x: round2(((symbol.x - bounds.x) / bounds.w) * w), y: round2(((symbol.y - bounds.y) / bounds.h) * h) }));
+        .map((symbol) => ({
+          ...symbol,
+          id: createId(),
+          x: round2(((symbol.x - bounds.x) / bounds.w) * w),
+          y: round2(((symbol.y - bounds.y) / bounds.h) * h),
+          // As big next to the region's map as it was next to its parent's: smaller when the
+          // region has fewer cells across than its parent.
+          size: round2(Math.min(30, Math.max(1, (symbol.size * Math.max(w, h)) / Math.max(world.w, world.h)))),
+        }));
       const worldImage = imageSrc(world.imageId);
       if (worldImage) region.imageId = (await cropImage(worldImage, world, bounds)) || "";
       region.paintOpacity = world.paintOpacity;
@@ -2621,12 +2639,57 @@ const Atlas = (() => {
     return `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${SYMBOLS[kind] || ""}</g></svg>`;
   }
 
+  const symbolStyle = (symbol) =>
+    `left:${symbol.x * PX}px;top:${symbol.y * PX}px;width:${symbol.size * PX}px;height:${symbol.size * PX}px;transform:translate(-50%,-50%) rotate(${symbol.rotate || 0}deg)${symbol.flip ? " scaleX(-1)" : ""}`;
+
+  // A new symbol takes the panel's kind, size, turn and mirroring, and is selected, so it can be
+  // adjusted right away.
   function placeSymbol(point) {
     const current = sheet();
     pushUndo(current);
-    current.symbols.push({ id: createId(), x: round2(point.x), y: round2(point.y), kind: symbolKind, size: symbolSize });
+    const symbol = { id: createId(), x: round2(point.x), y: round2(point.y), kind: symbolKind, size: symbolSize, rotate: symbolRotate, flip: symbolFlip };
+    current.symbols.push(symbol);
+    selectedSymbol = symbol.id;
     changed();
     renderAll();
+  }
+
+  // Leaving the Symbol tool lets go of the selected symbol (and its mark on the map).
+  function setTool(next) {
+    tool = next;
+    if (tool !== "symbol" && selectedSymbol) {
+      selectedSymbol = null;
+      renderAll();
+    } else renderToolbar();
+  }
+
+  const chosenSymbol = (current = sheet()) => (tool === "symbol" && selectedSymbol ? current.symbols.find((symbol) => symbol.id === selectedSymbol) || null : null);
+
+  function selectSymbol(symbol) {
+    selectedSymbol = symbol ? symbol.id : null;
+    if (symbol) {
+      symbolSize = symbol.size;
+      symbolRotate = symbol.rotate || 0;
+      symbolFlip = !!symbol.flip;
+    }
+    renderAll();
+  }
+
+  // The panel's sliders change the selected symbol as they move: one undo step per drag.
+  let symbolEditUndone = false;
+  function editChosenSymbol(change) {
+    const current = sheet();
+    const symbol = chosenSymbol(current);
+    if (!symbol) return;
+    if (!symbolEditUndone) {
+      pushUndo(current);
+      symbolEditUndone = true;
+    }
+    change(symbol);
+    const element = overlay.querySelector(`[data-symbol="${CSS.escape(symbol.id)}"]`);
+    if (element) element.setAttribute("style", `${symbolStyle(symbol)};color:${element.style.color}`);
+    clearTimeout(editChosenSymbol.timer);
+    editChosenSymbol.timer = setTimeout(changed, 400);
   }
 
   async function uploadCustomSymbol(file) {
@@ -2859,6 +2922,8 @@ const Atlas = (() => {
     }
     if (done.kind === "symbol") {
       if (done.moved) changed();
+      if (done.moved && selectedSymbol === done.symbol.id) return;
+      selectSymbol(done.symbol); // a click (or a drag) picks the symbol for the panel
       return;
     }
     if (done.kind === "label") {
@@ -3153,19 +3218,16 @@ const Atlas = (() => {
     if (!button) return;
     const current = sheet();
     if (button.dataset.tool) {
-      tool = button.dataset.tool;
-      renderToolbar();
+      setTool(button.dataset.tool);
       return;
     }
     if (button.dataset.brush) {
       brushCode = CODE[button.dataset.brush];
-      if (tool !== "paint" && tool !== "fill" && tool !== "shape") tool = "paint";
-      renderToolbar();
+      setTool(tool === "paint" || tool === "fill" || tool === "shape" ? tool : "paint");
       return;
     }
     if (button.dataset.brushTool) {
-      tool = button.dataset.brushTool;
-      renderToolbar();
+      setTool(button.dataset.brushTool);
       return;
     }
     if (button.dataset.symbolKind) {
@@ -3177,6 +3239,18 @@ const Atlas = (() => {
     if (action === "undo") undo();
     else if (action === "redo") redo();
     else if (action === "symbol-rename") renameCustomSymbol();
+    else if (action === "symbol-deselect") selectSymbol(null);
+    else if (action === "symbol-flip") {
+      symbolFlip = !symbolFlip;
+      const current = sheet();
+      const symbol = chosenSymbol(current);
+      if (symbol) {
+        pushUndo(current);
+        symbol.flip = symbolFlip;
+        changed();
+        renderAll();
+      } else renderToolbar();
+    }
     else if (action === "symbol-remove") removeCustomSymbol();
     else if (action === "zoom-in") zoomAt(zoomTarget() * 1.4);
     else if (action === "zoom-out") zoomAt(zoomTarget() / 1.4);
@@ -3232,6 +3306,14 @@ const Atlas = (() => {
 
   toolbar.addEventListener("change", async (event) => {
     const field = event.target;
+    if (field.dataset.atlas === "symbol-size" || field.dataset.atlas === "symbol-rotate") {
+      // The slider was let go: the next drag is a new undo step.
+      symbolEditUndone = false;
+      clearTimeout(editChosenSymbol.timer);
+      if (chosenSymbol()) changed();
+      renderToolbar();
+      return;
+    }
     const current = sheet();
     const action = field.dataset.atlas;
     if (action === "sheet") showSheet(field.value);
@@ -3284,7 +3366,16 @@ const Atlas = (() => {
     const current = sheet();
     if (field.dataset.atlas === "brush") brushSize = Number(field.value);
     if (field.dataset.atlas === "river-width") riverWidth = Number(field.value);
-    if (field.dataset.atlas === "symbol-size") symbolSize = Number(field.value);
+    if (field.dataset.atlas === "symbol-size") {
+      symbolSize = Number(field.value);
+      editChosenSymbol((symbol) => (symbol.size = symbolSize));
+    }
+    if (field.dataset.atlas === "symbol-rotate") {
+      symbolRotate = Number(field.value);
+      const angle = toolbar.querySelector("[data-symbol-angle]");
+      if (angle) angle.textContent = `${symbolRotate}°`;
+      editChosenSymbol((symbol) => (symbol.rotate = symbolRotate));
+    }
     if (field.dataset.atlas === "opacity") {
       current.paintOpacity = Number(field.value) / 100;
       canvasEl.style.opacity = String(current.paintOpacity);
@@ -3328,6 +3419,10 @@ const Atlas = (() => {
         (event.target.closest("textarea, dialog, [contenteditable]") ||
           (event.target.matches("input") && !["range", "checkbox", "radio", "file", "button"].includes(event.target.type)));
       if (typing) return;
+      if (event.key === "Escape" && chosenSymbol()) {
+        selectSymbol(null);
+        return;
+      }
       if (event.key === "Escape" && focus) {
         setFocus(false);
         return;
@@ -3373,7 +3468,7 @@ const Atlas = (() => {
     decode,
     // for tests
     _layout: () => ({ ...layout }),
-    _state: () => ({ sheetId, tool, brushCode, brushSize, template, keepWater, snowyPeaks, riverMode, riverWidth, symbolKind, symbolSize, focus }),
+    _state: () => ({ sheetId, tool, brushCode, brushSize, template, keepWater, snowyPeaks, riverMode, riverWidth, symbolKind, symbolSize, symbolRotate, symbolFlip, selectedSymbol, focus }),
     _tools: { latitudeOf, windBand, styleOf, applyShape, applyRange, riverFromClick, riversFromMountains, addPoles, climateBiomes, clipRivers, onWorld, smoothPath, simplifyPath },
   };
 })();

@@ -241,8 +241,11 @@ those is chosen.
   A map has one pin per world or region map; the most detailed one counts for the hints below.
 - **✦ Symbol** places a landmark drawn in ink: volcano, geyser, hot spring, cave, waterfall, reef,
   giant tree, oasis, crater, nesting ground, fossil site or spring. **Symbol size** sets how big
-  (in map cells, so it grows with the map when you zoom). Drag a symbol to move it, right-click to
-  remove it. A new region takes the symbols inside its rectangle. More: hydrothermal vent, sinkhole,
+  (in map cells, so it grows with the map when you zoom). A new symbol is selected; click any symbol
+  to select it, then **Turn** (in steps of 15°), **Mirror** or resize it in the panel (Esc or
+  **Done** lets go). Drag a symbol to move it, right-click to remove it. A new region takes the
+  symbols inside its rectangle, sized to look as big next to the region's map as they did next to
+  its parent's (smaller when the region has fewer cells across), with their turn and mirroring. More: hydrothermal vent, sinkhole,
   colony mound, iceberg, tar pit and kelp forest.
   **Upload icon** adds your own picture (PNG, WebP or SVG; shrunk to 256 px) to the project's
   symbols, named as you like; rename or remove it there. Removing an icon removes its symbols from
