@@ -1960,6 +1960,7 @@ const BIOME_WORDS = [
   [/\b(lakes?|ponds?|rivers?|streams?|springs?)\b|danau|kolam|telaga|sungai|mata air/i, ["lake"]],
   [/\b(marsh(es)?|swamps?|bogs?|fens?|wetlands?|peat)\b|rawa|gambut|lahan basah/i, ["wetland"]],
   [/\b(glaciers?|ice ?(sheet|cap|field)s?|polar ice)\b|gletser|lapisan es|tudung es|es abadi/i, ["ice"]],
+  [/\b(snow ?fields?|perennial snow|permanent snow|eternal snow|nival|n[ée]v[ée]|snow ?line|snowy peaks?|snow[- ]capped)\b|salju abadi|padang salju|puncak bersalju|garis salju|nival/i, ["snow"]],
   [/\btundra\b/i, ["tundra"]],
   [/\b(taiga|boreal)\b/i, ["taiga"]],
   [/\b(savannas?|savannahs?)\b|sabana|savana/i, ["savanna"]],
@@ -1974,11 +1975,13 @@ const FOREST_WORDS = [
   [/\b(deciduous|temperate)\W+(forest|woodland)|hutan (gugur|meranggas|beriklim sedang|iklim sedang)/i, ["temperateForest"]],
   [/\b(forest|woodland|woods)\b|hutan/i, ["temperateForest", "temperateRainforest", "tropicalRainforest", "taiga"]],
 ];
-const LAND_BIOMES = ["ice", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "wetland", "grassland", "savanna", "semiArid", "desert", "mountain", "mangrove"];
+const LAND_BIOMES = ["ice", "snow", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "wetland", "grassland", "savanna", "semiArid", "desert", "mountain", "mangrove"];
 // Biomes that blend into each other at their borders, or share plants and climate.
 const BIOME_NEIGHBOURS = {
-  ice: ["tundra", "mountain"],
-  tundra: ["ice", "taiga", "mountain"],
+  ice: ["tundra", "mountain", "snow"],
+  // Permanent snow lies on mountains above the snow line, next to glaciers and alpine tundra.
+  snow: ["ice", "mountain", "tundra"],
+  tundra: ["ice", "taiga", "mountain", "snow"],
   taiga: ["tundra", "temperateForest", "mountain", "wetland"],
   temperateForest: ["temperateRainforest", "taiga", "mountain"],
   temperateRainforest: ["temperateForest", "mountain"],
@@ -1987,7 +1990,7 @@ const BIOME_NEIGHBOURS = {
   savanna: ["grassland", "semiArid"],
   semiArid: ["desert", "grassland", "savanna"],
   desert: ["semiArid"],
-  mountain: ["ice", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "grassland"],
+  mountain: ["ice", "snow", "tundra", "taiga", "temperateForest", "temperateRainforest", "tropicalRainforest", "grassland"],
   wetland: [],
   // A mangrove strip is narrow: the sea, a swamp or the forest behind it is next to it.
   mangrove: ["ocean", "wetland", "tropicalRainforest", "savanna"],
@@ -2035,6 +2038,7 @@ function biomeFits(named, onMap) {
 // a hint only beyond 5 °C outside it.
 const BIOME_TEMPERATURES = {
   ice: { max: 0, range: "ice" },
+  snow: { max: 0, range: "snow" },
   tundra: { max: 3, range: "tundra" },
   taiga: { max: 3, range: "taiga" },
   temperateForest: { min: 5, max: 20, range: "temperate" },
@@ -2054,7 +2058,7 @@ const CLIMATE_CHECKS = [
   ["dry", (text) => DRY_WORDS.test(text.replace(SEASONAL_DRY, "")), ["tropicalRainforest", "temperateRainforest", "wetland"]],
   ["wet", (text) => RAIN_WORDS.test(text), ["desert"]],
   ["cold", (text) => COLD_WORDS.test(text), ["tropicalRainforest", "savanna", "mangrove"]],
-  ["hot", (text) => HOT_WORDS.test(text), ["ice", "tundra"]],
+  ["hot", (text) => HOT_WORDS.test(text), ["ice", "snow", "tundra"]],
 ];
 
 // Hints for an ecosystem pinned on the world map, from the ecosystem's own values only (the
@@ -2835,6 +2839,10 @@ function cleanUpUnusedImages() {
     const data = normalizeMapData(record.data);
     // Organisms in the trash keep their image until they are deleted for good.
     [...data.organisms, ...data.trash.map((entry) => entry.organism)].forEach((organism) => organism.imageId && used.add(organism.imageId));
+  });
+  // The world map's pictures and uploaded map icons belong to the project.
+  records.forEach((record) => {
+    if (record.kind === "project" && !record.deleted) Atlas.usedImages(record.data).forEach((id) => used.add(id));
   });
   const cutoff = Date.now() - IMAGE_CLEANUP_AGE_MS;
   records.forEach((record) => {

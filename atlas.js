@@ -31,7 +31,7 @@ const Atlas = (() => {
   const BIOMES = [
     { key: "ocean", color: [104, 140, 152] },
     { key: "lake", color: [120, 176, 205] },
-    { key: "ice", color: [236, 242, 244] },
+    { key: "ice", color: [218, 236, 244] },
     { key: "tundra", color: [176, 188, 168] },
     { key: "taiga", color: [62, 112, 82] },
     { key: "temperateForest", color: [76, 150, 72] },
@@ -44,11 +44,13 @@ const Atlas = (() => {
     { key: "desert", color: [238, 216, 160] },
     { key: "mountain", color: [140, 128, 114] },
     { key: "mangrove", color: [40, 150, 130] },
+    { key: "snow", color: [251, 251, 252] }, // permanent snowfields: the nival zone above the snow line
   ];
   const CODE = Object.fromEntries(BIOMES.map((biome, index) => [biome.key, index]));
   const OCEAN = CODE.ocean;
   const LAKE = CODE.lake;
   const MOUNTAIN = CODE.mountain;
+  const SNOW = CODE.snow;
   const isWater = (code) => code === OCEAN || code === LAKE;
   const DEEP = [92, 124, 138];
   const SHALLOW = [134, 172, 178];
@@ -177,7 +179,7 @@ const Atlas = (() => {
         })),
       rivers: normalizeRivers(source.rivers, w, h),
       symbols: (Array.isArray(source.symbols) ? source.symbols : [])
-        .filter((symbol) => symbol && SYMBOL_KINDS.includes(symbol.kind))
+        .filter((symbol) => symbol && (SYMBOL_KINDS.includes(symbol.kind) || /^custom:[\w-]{1,64}$/.test(symbol.kind)))
         .slice(0, 2000)
         .map((symbol) => ({
           id: text(symbol.id) || createId(),
@@ -253,7 +255,16 @@ const Atlas = (() => {
       const name = typeof names[biome.key] === "string" ? names[biome.key].trim().slice(0, 40) : "";
       if (name) biomeNames[biome.key] = name;
     });
-    return { world, regions, biomeNames };
+    const customSymbols = (Array.isArray(source.customSymbols) ? source.customSymbols : [])
+      .filter((icon) => icon && typeof icon.id === "string" && /^[\w-]{1,64}$/.test(icon.id))
+      .slice(0, MAX_CUSTOM_SYMBOLS)
+      .map((icon) => ({
+        id: icon.id,
+        name: (typeof icon.name === "string" ? icon.name.trim() : "").slice(0, 40) || "Icon",
+        imageId: typeof icon.imageId === "string" ? icon.imageId : "",
+        ...(typeof icon.image === "string" && /^data:image\//.test(icon.image) ? { image: icon.image } : {}),
+      }));
+    return { world, regions, biomeNames, customSymbols };
   }
 
   // The biome's name in this project: its own name, else the translated one.
@@ -324,6 +335,7 @@ const Atlas = (() => {
     const before = project.data.atlas;
     if (!before || !before.world || !Array.isArray(before.regions) || !before.biomeNames) project.data.atlas = normalizeAtlas(before);
     const atlas = project.data.atlas;
+    if (!Array.isArray(atlas.customSymbols)) atlas.customSymbols = []; // saved before uploaded icons
     // Saved by the first version of the switch: hintsOff: true is hints: "off".
     [atlas.world, ...atlas.regions].forEach((current) => {
       if (!Array.isArray(current.rivers)) current.rivers = []; // saved before rivers
@@ -645,6 +657,7 @@ const Atlas = (() => {
     desert: 0.35,
     mountain: 0.95,
     mangrove: 0.9,
+    snow: 0.7,
   };
 
   // The symbols whose drawing can reach into the pixel box, back to front.
@@ -763,8 +776,8 @@ const Atlas = (() => {
       ctx.moveTo(x, y - s * 0.4);
       ctx.quadraticCurveTo(x + s * 0.3, y - s * 0.2, x + s * 0.34, y);
       stroke();
-    } else if (key === "mountain") {
-      // A peak with its shaded side.
+    } else if (key === "mountain" || key === "snow") {
+      // A peak with its shaded side (white on snowfields).
       const m = s * 1.7;
       const peak = x + (r - 0.5) * m * 0.2;
       ctx.beginPath();
@@ -976,7 +989,8 @@ const Atlas = (() => {
       // Mountains follow ridges (lines where the noise crosses its middle), on higher ground.
       const ridge = 1 - Math.abs(ridgeNoise(nx * 3.2 * aspect, ny * 3.2, 4) - 0.5) * 2;
       let biome;
-      if (ridge > 0.95 && altitude > 0.2 && inland[index] > 1) biome = temperature < 0.2 ? "ice" : "mountain";
+      // Cold ridges are above the snow line, which is lower toward the poles.
+      if (ridge > 0.95 && altitude > 0.2 && inland[index] > 1) biome = temperature < 0.25 ? "snow" : "mountain";
       else biome = climateBiome(temperature, moisture, height[index] <= lowland, inland[index] <= 1);
       cells[index] = CODE[biome];
     }
@@ -1153,8 +1167,9 @@ const Atlas = (() => {
     });
     const symbolInk = rgb(INK[styleOf(current)] || [45, 40, 32]);
     current.symbols.forEach((symbol) => {
+      if (symbol.kind.startsWith(CUSTOM) && !imageSrc((customOf(symbol.kind) || {}).imageId)) return;
       parts.push(
-        `<div class="atlas-symbol" data-symbol="${escapeHtml(symbol.id)}" title="${escapeHtml(t(`sym_${symbol.kind}`))}" style="left:${symbol.x * PX}px;top:${symbol.y * PX}px;width:${symbol.size * PX}px;height:${symbol.size * PX}px;color:${symbolInk}">${symbolSvg(symbol.kind)}</div>`,
+        `<div class="atlas-symbol${symbol.kind.startsWith(CUSTOM) ? " is-custom" : ""}" data-symbol="${escapeHtml(symbol.id)}" title="${escapeHtml(symbolName(symbol.kind))}" style="left:${symbol.x * PX}px;top:${symbol.y * PX}px;width:${symbol.size * PX}px;height:${symbol.size * PX}px;color:${symbolInk}">${symbolSvg(symbol.kind)}</div>`,
       );
     });
     current.labels.forEach((label) => {
@@ -1390,8 +1405,13 @@ const Atlas = (() => {
       <div class="atlas-group" ${tool === "symbol" ? "" : "hidden"}>
         <h3 class="atlas-heading">${escapeHtml(t("tool_symbol"))}</h3>
         <div class="atlas-symbol-picker" role="radiogroup" aria-label="${escapeHtml(t("tool_symbol"))}">
-          ${SYMBOL_KINDS.map((kind) => `<button type="button" role="radio" aria-checked="${kind === symbolKind}" data-symbol-kind="${kind}" title="${escapeHtml(t(`sym_${kind}`))}">${symbolSvg(kind)}<span>${escapeHtml(t(`sym_${kind}`))}</span></button>`).join("")}
+          ${[...SYMBOL_KINDS, ...atlas.customSymbols.filter((icon) => imageSrc(icon.imageId)).map((icon) => CUSTOM + icon.id)]
+            .map((kind) => `<button type="button" role="radio" aria-checked="${kind === symbolKind}" data-symbol-kind="${escapeHtml(kind)}" title="${escapeHtml(symbolName(kind, atlas))}">${symbolSvg(kind)}<span>${escapeHtml(symbolName(kind, atlas))}</span></button>`)
+            .join("")}
         </div>
+        <label class="file-button"><span>${escapeHtml(t("uploadIcon"))}</span><input type="file" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" data-atlas="symbol-upload" /></label>
+        ${customOf(symbolKind, atlas) ? `<button type="button" data-atlas="symbol-rename">${escapeHtml(t("renameIcon"))}</button> <button type="button" data-atlas="symbol-remove">${escapeHtml(t("removeIcon"))}</button>` : ""}
+        <p class="atlas-note">${escapeHtml(t("uploadIconHelp"))}</p>
         <label>${escapeHtml(t("symbolSize"))} <input type="range" min="2" max="16" value="${symbolSize}" data-atlas="symbol-size" /></label>
       </div>
       <div class="atlas-group" ${tool === "river" ? "" : "hidden"}>
@@ -2014,7 +2034,7 @@ const Atlas = (() => {
       let count = 0;
       for (let index = 0; index < cells.length; index += 1) {
         if (near[index] > 1 || !settable(cells, index)) continue;
-        const code = snowyPeaks && near[index] < 0.4 ? CODE.ice : MOUNTAIN;
+        const code = snowyPeaks && near[index] < 0.4 ? SNOW : MOUNTAIN;
         if (cells[index] === code) continue;
         cells[index] = code;
         count += 1;
@@ -2174,7 +2194,7 @@ const Atlas = (() => {
           const other = y * w + x;
           if (target[other]) continue;
           const code = cells[other];
-          const rough = 1 + (code === MOUNTAIN ? 3 : code === CODE.ice ? 2 : 0) + meander(x * 0.3, y * 0.3, 2) * 0.9;
+          const rough = 1 + (code === MOUNTAIN ? 3 : code === CODE.ice || code === SNOW ? 2 : 0) + meander(x * 0.3, y * 0.3, 2) * 0.9;
           const total = at + rough * (di && dj ? Math.SQRT2 : 1);
           if (total < cost[other]) {
             cost[other] = total;
@@ -2270,7 +2290,7 @@ const Atlas = (() => {
       if (cells[index] !== MOUNTAIN || onRiver[index]) continue;
       const i = index % w;
       const edge = [i > 0 ? index - 1 : -1, i < w - 1 ? index + 1 : -1, index - w, index + w].some(
-        (other) => other >= 0 && other < cells.length && cells[other] !== MOUNTAIN && cells[other] !== CODE.ice && land(other),
+        (other) => other >= 0 && other < cells.length && cells[other] !== MOUNTAIN && cells[other] !== CODE.ice && cells[other] !== SNOW && land(other),
       );
       if (edge) sources.push(index);
     }
@@ -2412,7 +2432,7 @@ const Atlas = (() => {
             const index = j * w + i;
             if (isWater(cells[index])) continue; // the polar sea stays open on the world map
             if (depth < cap) set(index, CODE.ice);
-            else if (cells[index] !== MOUNTAIN && cells[index] !== CODE.ice) set(index, CODE.tundra);
+            else if (cells[index] !== MOUNTAIN && cells[index] !== CODE.ice && cells[index] !== SNOW) set(index, CODE.tundra);
           }
         });
       }
@@ -2457,7 +2477,10 @@ const Atlas = (() => {
     return editCells(current, (cells) => {
       const fromWater = coastDistance(cells.map((code) => (isWater(code) ? 1 : OCEAN)), w, h, 12);
       const fromSea = coastDistance(cells.map((code) => (code === OCEAN ? 1 : OCEAN)), w, h, 4);
-      const fromMountain = coastDistance(cells.map((code) => (code === MOUNTAIN ? 1 : OCEAN)), w, h, 5);
+      const high = highGround(cells, w, h);
+      const fromMountain = coastDistance(high.map((on) => (on ? 1 : OCEAN)), w, h, 5);
+      // How far inside the mountains a cell is: a stand-in for height, as the map has none.
+      const depth = coastDistance(high.map((on) => (on ? OCEAN : 1)), w, h, 8);
       const onRiver = riverCells(current);
       const fresh = coastDistance(cells.map((code, index) => (code === LAKE || onRiver[index] ? 1 : OCEAN)), w, h, 4);
       // Rain shadow: land downwind of mountains is drier, the slopes facing the wind wetter. The wind
@@ -2472,7 +2495,7 @@ const Atlas = (() => {
         for (let step = 0; step < w; step += 1) {
           const i = fromEast ? w - 1 - step : step;
           const index = j * w + i;
-          if (cells[index] === MOUNTAIN) since = 0;
+          if (high[index]) since = 0;
           else {
             since += 1;
             if (since <= reach) shadow[index] = 1 - (since - 1) / reach;
@@ -2483,7 +2506,7 @@ const Atlas = (() => {
         for (let step = 0; step < w; step += 1) {
           const i = fromEast ? step : w - 1 - step;
           const index = j * w + i;
-          if (cells[index] === MOUNTAIN) until = 0;
+          if (high[index]) until = 0;
           else {
             until += 1;
             if (until <= reach / 3) windward[index] = 1;
@@ -2493,11 +2516,24 @@ const Atlas = (() => {
       let count = 0;
       for (let index = 0; index < cells.length; index += 1) {
         const code = cells[index];
-        if (isWater(code) || code === MOUNTAIN) continue;
+        if (isWater(code)) continue;
         const i = index % w;
         const j = (index - i) / w;
         const wx = (place.x0 + (i + 0.5) * place.sx) / world.w;
         const wy = (place.y0 + (j + 0.5) * place.sy) / world.h;
+        if (high[index]) {
+          // Snow above the snow line: it lies lower toward the poles and on wetter ranges, so cold or
+          // wet ranges are white to their foot and warm ones only on their widest crests.
+          const latitudeWarmth = 1 - Math.abs(wy - 0.5) * 2.1 + (tempNoise(wx * 3 * aspect, wy * 3, 3) - 0.5) * 0.18;
+          const wet = moistNoise(wx * 2.6 * aspect, wy * 2.6, 3) * 1.25 - 0.14 - shadow[index] * 0.32;
+          const snowLine = 1 + (latitudeWarmth - 0.25) * 14 - (wet - 0.5) * 2;
+          const next = depth[index] >= snowLine ? SNOW : MOUNTAIN;
+          if (next !== code) {
+            cells[index] = next;
+            count += 1;
+          }
+          continue;
+        }
         const temperature =
           1 - Math.abs(wy - 0.5) * 2.1 - (fromMountain[index] <= 2 ? 0.12 : fromMountain[index] <= 4 ? 0.06 : 0) + (tempNoise(wx * 3 * aspect, wy * 3, 3) - 0.5) * 0.18;
         const moisture = Math.min(
@@ -2518,6 +2554,29 @@ const Atlas = (() => {
     });
   }
 
+  // Mountains and the snow lying on them (a snowfield touching mountains, or snow inside a range).
+  // Snow painted on the plain is not high ground.
+  function highGround(cells, w, h) {
+    const high = new Uint8Array(cells.length);
+    const queue = [];
+    cells.forEach((code, index) => {
+      if (code === MOUNTAIN) {
+        high[index] = 1;
+        queue.push(index);
+      }
+    });
+    for (let head = 0; head < queue.length; head += 1) {
+      const index = queue[head];
+      const i = index % w;
+      [i > 0 ? index - 1 : -1, i < w - 1 ? index + 1 : -1, index - w, index + w].forEach((other) => {
+        if (other < 0 || other >= cells.length || high[other] || cells[other] !== SNOW) return;
+        high[other] = 1;
+        queue.push(other);
+      });
+    }
+    return high;
+  }
+
   // ---------- Symbols ----------
 
   // Landmarks placed on a map, drawn in ink like the illustrated styles (24×24 icons). The outline
@@ -2535,10 +2594,30 @@ const Atlas = (() => {
     nest: '<path d="M3 14q9 10 18 0Z" fill="#a9824f"/><path d="M5 16l3-1m11 1-3-1"/><ellipse cx="9.5" cy="12.6" rx="2.3" ry="2.9" fill="#f2ead8"/><ellipse cx="14.5" cy="12.6" rx="2.3" ry="2.9" fill="#f2ead8"/>',
     fossil: '<path d="M7 8.5 17 15.5" stroke-width="3.6"/><path d="M7 8.5 17 15.5" stroke="#efe6cf" stroke-width="2"/><circle cx="5.5" cy="6.5" r="2" fill="#efe6cf"/><circle cx="8" cy="5.6" r="1.8" fill="#efe6cf"/><circle cx="18.5" cy="17.5" r="2" fill="#efe6cf"/><circle cx="16" cy="18.4" r="1.8" fill="#efe6cf"/>',
     spring: '<path d="M12 3q6 8 6 12a6 6 0 0 1-12 0q0-4 6-12Z" fill="#7fbfe0"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/>',
+    hydrothermalVent: '<path d="M3 21h18"/><path d="M9 21l1.5-9h3L15 21Z" fill="#7a6a58"/><path d="M12 11c-2-2 1-3-1-5s1-3 0-5" stroke="#3b3631" stroke-width="2.2"/>',
+    sinkhole: '<ellipse cx="12" cy="14" rx="10" ry="6" fill="#b8a888"/><ellipse cx="12" cy="14.5" rx="6.5" ry="3.8" fill="#2f4f5c"/><path d="M6.5 13q1 2.5 0 3.5M17.5 13q-1 2.5 0 3.5"/>',
+    colony: '<path d="M4 21q2-14 5-16q2-2 3 1q1-3 3-1q3 3 5 16Z" fill="#b98a5a"/><circle cx="10" cy="14" r="1" fill="currentColor"/><circle cx="14" cy="10.5" r="1" fill="currentColor"/><circle cx="13.5" cy="17" r="1" fill="currentColor"/>',
+    iceberg: '<path d="M2 15h20"/><path d="M5 15l3-7 3 2 3-6 4 11Z" fill="#f4f9fb"/><path d="M6 15l2 5h9l2-5" fill="#a9d3e6" stroke-dasharray="1.6 1.6"/>',
+    tarPit: '<ellipse cx="12" cy="17" rx="9.5" ry="4" fill="#1f1b18"/><circle cx="8.5" cy="16" r="1.2" fill="#6a645c" stroke="none"/><circle cx="15.5" cy="18" r="1" fill="#6a645c" stroke="none"/><path d="M14 15.5 17 8m-1.5-.5L18 8.5"/>',
+    kelp: '<path d="M3 21h18"/><path d="M8 21q-3-6 0-10t0-9M13 21q3-6 0-10t1-8M17 21q-2-4 0-7" stroke="#5a7a2a" stroke-width="1.8"/><ellipse cx="7.3" cy="9" rx="1.4" ry="2.2" fill="#7a9a3a"/><ellipse cx="14" cy="7" rx="1.4" ry="2.2" fill="#7a9a3a"/>',
   };
   const SYMBOL_KINDS = Object.keys(SYMBOLS);
 
+  // Icons the project's author uploaded: atlas.customSymbols [{ id, name, imageId }], placed as
+  // kind "custom:<id>".
+  const CUSTOM = "custom:";
+  const MAX_CUSTOM_SYMBOLS = 200;
+  const CUSTOM_ICON_SIDE = 256;
+  const customOf = (kind, atlas = atlasOf()) =>
+    typeof kind === "string" && kind.startsWith(CUSTOM) ? atlas.customSymbols.find((icon) => icon.id === kind.slice(CUSTOM.length)) || null : null;
+  const symbolName = (kind, atlas = atlasOf()) => {
+    const custom = customOf(kind, atlas);
+    return custom ? custom.name : t(`sym_${kind}`);
+  };
+
   function symbolSvg(kind) {
+    const custom = customOf(kind);
+    if (custom) return `<img src="${escapeHtml(imageSrc(custom.imageId))}" alt="" draggable="false" />`;
     return `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${SYMBOLS[kind] || ""}</g></svg>`;
   }
 
@@ -2548,6 +2627,68 @@ const Atlas = (() => {
     current.symbols.push({ id: createId(), x: round2(point.x), y: round2(point.y), kind: symbolKind, size: symbolSize });
     changed();
     renderAll();
+  }
+
+  async function uploadCustomSymbol(file) {
+    const atlas = atlasOf();
+    if (atlas.customSymbols.length >= MAX_CUSTOM_SYMBOLS) {
+      window.alert(t("tooManyIcons", { count: MAX_CUSTOM_SYMBOLS }));
+      return;
+    }
+    let src;
+    try {
+      src = await ImageTools.compress(file, CUSTOM_ICON_SIDE);
+    } catch (error) {
+      window.alert(t("imageError"));
+      return;
+    }
+    const suggested = String(file.name || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 40);
+    askName({ title: t("newIconTitle"), label: t("iconName"), value: suggested, button: t("add") }, (name) => {
+      const icon = { id: createId(), name: name.slice(0, 40), imageId: addImage(src) };
+      atlasOf().customSymbols.push(icon);
+      symbolKind = CUSTOM + icon.id;
+      changed();
+      renderToolbar();
+    });
+  }
+
+  function renameCustomSymbol() {
+    const icon = customOf(symbolKind);
+    if (!icon) return;
+    askName({ title: t("renameIcon"), label: t("iconName"), value: icon.name, button: t("save") }, (name) => {
+      icon.name = name.slice(0, 40);
+      changed();
+      renderAll();
+    });
+  }
+
+  // Removes the icon from the project, and every symbol made with it on every map.
+  function removeCustomSymbol() {
+    const atlas = atlasOf();
+    const icon = customOf(symbolKind, atlas);
+    if (!icon) return;
+    const kind = CUSTOM + icon.id;
+    const placed = [atlas.world, ...atlas.regions].reduce((total, current) => total + current.symbols.filter((symbol) => symbol.kind === kind).length, 0);
+    if (!window.confirm(t("removeIconConfirm", { name: icon.name, count: placed }))) return;
+    pushUndo(sheet());
+    [atlas.world, ...atlas.regions].forEach((current) => {
+      current.symbols = current.symbols.filter((symbol) => symbol.kind !== kind);
+    });
+    atlas.customSymbols = atlas.customSymbols.filter((entry) => entry.id !== icon.id);
+    symbolKind = SYMBOL_KINDS[0];
+    changed();
+    renderAll();
+  }
+
+  // Images the atlas of a project's data uses (map images and uploaded icons), so the app does not
+  // clean them away.
+  function usedImages(data) {
+    const atlas = data && data.atlas;
+    if (!atlas || typeof atlas !== "object") return [];
+    const ids = [];
+    [atlas.world, ...(Array.isArray(atlas.regions) ? atlas.regions : [])].forEach((current) => current && current.imageId && ids.push(current.imageId));
+    (Array.isArray(atlas.customSymbols) ? atlas.customSymbols : []).forEach((icon) => icon && icon.imageId && ids.push(icon.imageId));
+    return ids;
   }
 
   // ---------- Pointer ----------
@@ -2895,12 +3036,23 @@ const Atlas = (() => {
       delete current.imageId;
       current.pins = current.pins.filter((pin) => index.has(pin.mapId)).map(({ mapId, ...pin }) => ({ ...pin, mapIndex: index.get(mapId) }));
     });
+    atlas.customSymbols = atlas.customSymbols.map(({ imageId, ...icon }) => ({ ...icon, image: imageSrc(imageId) }));
     return atlas;
   }
 
   // From a file or a copy: pins by position become the new maps' ids; inline images are stored.
   async function importAtlas(source, mapIds) {
     const atlas = normalizeAtlas(source);
+    for (const icon of atlas.customSymbols) {
+      if (icon.image && !icon.imageId) {
+        try {
+          icon.imageId = addImage(await ImageTools.compress(icon.image, CUSTOM_ICON_SIDE));
+        } catch (error) {
+          icon.imageId = "";
+        }
+      }
+      delete icon.image;
+    }
     for (const current of [atlas.world, ...atlas.regions]) {
       if (current.image && /^data:image\//.test(current.image) && !current.imageId) {
         try {
@@ -3024,6 +3176,8 @@ const Atlas = (() => {
     const action = button.dataset.atlas;
     if (action === "undo") undo();
     else if (action === "redo") redo();
+    else if (action === "symbol-rename") renameCustomSymbol();
+    else if (action === "symbol-remove") removeCustomSymbol();
     else if (action === "zoom-in") zoomAt(zoomTarget() * 1.4);
     else if (action === "zoom-out") zoomAt(zoomTarget() / 1.4);
     else if (action === "focus") setFocus(!focus);
@@ -3104,7 +3258,11 @@ const Atlas = (() => {
       riverMode = field.value === "draw" ? "draw" : "auto";
       renderToolbar();
     } else if (action === "template") template = field.value;
-    else if (action === "image" && field.files[0]) {
+    else if (action === "symbol-upload" && field.files[0]) {
+      const file = field.files[0];
+      field.value = "";
+      uploadCustomSymbol(file);
+    } else if (action === "image" && field.files[0]) {
       const file = field.files[0];
       field.value = "";
       try {
@@ -3208,6 +3366,7 @@ const Atlas = (() => {
     biomeName,
     exportAtlas,
     importAtlas,
+    usedImages,
     copyAtlas,
     generate,
     encode,

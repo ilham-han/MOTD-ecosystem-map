@@ -198,8 +198,13 @@ ice and snow, wetland and the rest, with your own names), plus **River** and, in
 those is chosen.
 
 - **Paint** with a biome brush (Alt+click picks the biome under the pointer), or **Fill** a connected
-  area. 15 biomes: ocean, lake, ice, tundra, boreal forest, temperate forest, temperate rainforest,
-  tropical rainforest, wetland, grassland, savanna, semi-arid, desert, mountains and mangrove. The legend
+  area. 16 biomes: ocean, lake, ice, tundra, boreal forest, temperate forest, temperate rainforest,
+  tropical rainforest, wetland, grassland, savanna, semi-arid, desert, mountains, mangrove and snow.
+  **Ice** is glaciers, ice caps and sea ice; **Snow** is snow that lies all year on high ground, the
+  nival zone above the permanent snow line
+  ([Wikipedia: altitudinal zonation](https://en.wikipedia.org/wiki/Altitudinal_zonation)). Snow left
+  long enough turns to firn and then glacier ice, which flows
+  ([USGS: glacier ice](https://pubs.usgs.gov/of/2004/1216/f/f.html)). The legend
   lists the biomes on the map. Click a biome in the legend (or ✎ next to the brush) to give it your
   own name in this project, such as "Fungal marsh" for Wetland; write the original name to restore it.
 - **Generate** makes a new world: *Pangea* (one supercontinent), *Continents*, *Archipelago*,
@@ -237,7 +242,11 @@ those is chosen.
 - **✦ Symbol** places a landmark drawn in ink: volcano, geyser, hot spring, cave, waterfall, reef,
   giant tree, oasis, crater, nesting ground, fossil site or spring. **Symbol size** sets how big
   (in map cells, so it grows with the map when you zoom). Drag a symbol to move it, right-click to
-  remove it. A new region takes the symbols inside its rectangle.
+  remove it. A new region takes the symbols inside its rectangle. More: hydrothermal vent, sinkhole,
+  colony mound, iceberg, tar pit and kelp forest.
+  **Upload icon** adds your own picture (PNG, WebP or SVG; shrunk to 256 px) to the project's
+  symbols, named as you like; rename or remove it there. Removing an icon removes its symbols from
+  every map. Icons go with the project in export, import, duplicate and cloud sync.
 - Drag (or the middle mouse button) moves the map; the wheel, a trackpad pinch and **+ / −** zoom
   smoothly toward the pointer. **↶** / Ctrl+Z undoes and **↷** / Ctrl+Y (or Ctrl+Shift+Z) redoes,
   also while a slider or list in the panel has the focus; a new edit clears what could be redone.
@@ -249,11 +258,11 @@ Besides **Paint** and **Fill**, these tools shape a map faster. Each can be undo
 | Tool | What it does |
 |---|---|
 | **⬭ Natural shape** | Drag a box: the chosen biome fills about that much, an ellipse with a warped, noisy edge. A forest, savanna or desert; with *Ocean* a sea or a bay cut into the land; with *Lake* a lake. |
-| **⛰ Mountain range** | Drag a line along the range: mountains follow it with a winding crest, swelling and narrowing, tapered at both ends. **Width** sets how broad; **Snowy peaks** puts ice along the crest. |
+| **⛰ Mountain range** | Unlike the *Mountains* brush, which paints exactly where you drag, this builds a range from a line. Drag a line along the range: mountains follow it with a winding crest, swelling and narrowing, tapered at both ends. **Width** sets how broad; **Snowy peaks** puts snow along the crest. |
 | **〰 River** | *Click a source*: the river runs from there to the nearest sea, lake or river by the easiest way, going round mountains where it can, so a second river can join the first as a tributary. *Draw by hand*: drag from the source to the mouth. Rivers widen toward the mouth; **Width** sets how wide. **Rivers from mountains** starts several rivers at the edges of the mountains, farthest from the sea first (without mountains, on the land farthest from the sea). Right-click a river to remove it. |
 | **🧊 Sea ice** (regions) | A brush that paints ice on the sea and lakes only (pack ice, frozen bays); the land stays. Sea ice forms on salty sea water, unlike glaciers and ice sheets, which come from snow on land ([NSIDC: fast ice](https://nsidc.org/learn/cryosphere-glossary/fast-ice)). |
 | **Add poles** (world map) | Ice caps with a ragged edge on the land at the top and bottom of the world, with tundra beside them. The polar sea stays open on the world map; paint sea ice in a region. |
-| **Biomes by climate** | Works out every land biome again, as **Generate** does: temperature from latitude (the middle of the world map is the equator; a region knows where it lies on the world), cooler next to mountains; moisture from noise, wetter near the sea, drier behind mountains (below); wetlands next to lakes and rivers; mangroves on warm, wet sea coasts. Seas, lakes and mountains stay. |
+| **Biomes by climate** | Works out every land biome again, as **Generate** does: temperature from latitude (the middle of the world map is the equator; a region knows where it lies on the world), cooler next to mountains; moisture from noise, wetter near the sea, drier behind mountains (below); wetlands next to lakes and rivers; mangroves on warm, wet sea coasts. Mountains get snow above a snow line (below). Seas, lakes and mountain ranges stay. |
 
 **Keep seas and lakes** (with Paint, Natural shape and Mountain range) changes land only.
 
@@ -276,6 +285,16 @@ its rain on the windward side and comes down dry on the other
 ([National Geographic: rain shadow](https://education.nationalgeographic.org/resource/rain-shadow/)).
 The bands are fixed (no seasons, monsoons or local winds), and the strength of the effect is this
 app's choice.
+
+**Snow line.** The permanent snow line is highest in the tropics (roughly 4,500–5,700 m), lower
+toward the poles and at sea level in the polar regions; near the coast, with more snowfall, it is
+lower than inland ([Britannica: snow line](https://www.britannica.com/science/snow-line-topography),
+[Wikipedia: snow line](https://en.wikipedia.org/wiki/Snow_line)). The map has no heights, so
+**Biomes by climate** uses how far a cell lies inside a range as its height: ranges near the poles
+are white to their foot, mid-latitude ranges only on their crests, tropical ones only where they
+are very wide. Wetter ranges get a little more snow. Snow painted on the plain is not treated as a
+mountain. Real snow lines also depend on the land around (the Tibetan Plateau raises it), which
+this does not model.
 
 ### Region map style
 
