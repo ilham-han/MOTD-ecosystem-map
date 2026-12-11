@@ -1542,10 +1542,6 @@ button:hover,
   width: auto;
 }
 
-.atlas-hints-toggle:has(input:disabled) {
-  opacity: 0.6;
-}
-
 .atlas-region small {
   margin-inline-start: 4px;
   font-size: 0.85em;

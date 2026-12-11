@@ -240,8 +240,10 @@ ranges are textbook approximations of the Whittaker diagram, not hard limits.
 
 For a place that follows other rules than Earth's (magic, another atmosphere), untick **Biome
 hints** in the toolbar of that region, or of the world map for the whole world. Regions inside
-follow it (their box locked, with the reason in its tooltip), and its box on the parent shows 🔕.
-Only biome hints are turned off; the other Worldbuilding checks stay.
+follow it (the tooltip says which map decides), and its box on the parent shows 🔕. A smaller
+region can have them on again, such as a "normal" valley inside a land of magic: tick the box
+there and its box shows 🔔. The nearest setting decides. Only biome hints are turned off; the
+other Worldbuilding checks stay.
 
 The world map is saved in the project (as `atlas`, with the biome names), synced, copied by **Duplicate project** and kept
 in exported files (images inline, pins by map position). The code is in `atlas.js`.

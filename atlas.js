@@ -12,13 +12,14 @@
  * Stored in the project record (project.data.atlas), so it syncs like the World section:
  *   { world: sheet, regions: [sheet], biomeNames: { biomeKey: name } }
  *   sheet = { id, name, w, h, cells, labels: [{ id, x, y, text, size }], pins: [{ id, x, y, mapId }],
- *             imageId, paintOpacity, parentId?, bounds?, hintsOff? }
+ *             imageId, paintOpacity, parentId?, bounds?, hints? }
  *   (x, y in cells; a region is cut from its parent sheet, the world or another region, and bounds
  *   is its part of the parent, in the parent's cells.)
  * cells is run-length text: "code*count.code*count…", code = index in BIOMES.
  * biomeNames holds the project's own names for biomes ("Fungal marsh" for Wetland).
- * hintsOff on a sheet turns biome hints off there and in every region inside it, for places
- * that follow other rules than Earth's.
+ * hints: "off" turns biome hints off on a sheet and in the regions inside it, for places that
+ * follow other rules than Earth's; "on" turns them back on in a region inside one that has them
+ * off. Without it a region follows its parent. (Files from before may have hintsOff: true.)
  */
 const Atlas = (() => {
   // Index = stored code: never reorder, only append.
@@ -157,7 +158,8 @@ const Atlas = (() => {
       };
     }
     if (typeof source.parentId === "string" && source.parentId) result.parentId = source.parentId;
-    if (source.hintsOff === true) result.hintsOff = true;
+    if (source.hints === "off" || source.hints === "on") result.hints = source.hints;
+    else if (source.hintsOff === true) result.hints = "off";
     return result;
   }
 
@@ -229,16 +231,20 @@ const Atlas = (() => {
     return depth;
   }
 
-  // The sheet that turns biome hints off here: the highest of this one and those it was cut from
-  // (a parent that has them off decides for everything inside it), else null.
-  function hintsOffBy(current, atlas = atlasOf()) {
-    let found = null;
+  // Biome hints here: the nearest setting decides, this sheet's own or that of a sheet it was cut
+  // from, so a "normal" valley can have them on inside a region that has them off.
+  // { on, by: the sheet whose setting decides (null: nobody turned them off) }
+  function hintsHere(current, atlas = atlasOf()) {
     let at = current;
     while (at) {
-      if (at.hintsOff) found = at;
+      if (at.hints) return { on: at.hints === "on", by: at };
       at = at.id === "world" ? null : sheetById(at.parentId || "world", atlas);
     }
-    return found;
+    return { on: true, by: null };
+  }
+
+  function parentOf(current, atlas = atlasOf()) {
+    return current.id === "world" ? null : sheetById(current.parentId || "world", atlas);
   }
 
   // World › Region › Smaller region
@@ -257,7 +263,14 @@ const Atlas = (() => {
     if (!project.data || typeof project.data !== "object") project.data = {};
     const before = project.data.atlas;
     if (!before || !before.world || !Array.isArray(before.regions) || !before.biomeNames) project.data.atlas = normalizeAtlas(before);
-    return project.data.atlas;
+    const atlas = project.data.atlas;
+    // Saved by the first version of the switch: hintsOff: true is hints: "off".
+    [atlas.world, ...atlas.regions].forEach((current) => {
+      if (!("hintsOff" in current)) return;
+      if (current.hintsOff === true && !current.hints) current.hints = "off";
+      delete current.hintsOff;
+    });
+    return atlas;
   }
 
   function sheet() {
@@ -670,7 +683,7 @@ const Atlas = (() => {
       [region, ...descendantsOf(region.id, atlas)].forEach((inner) => inner.pins.forEach((pin) => liveMap(pin.mapId) && pinned.add(pin.mapId)));
       const count = pinned.size ? ` <small aria-label="${escapeHtml(t("regionPins", { count: pinned.size }))}">📍${pinned.size}</small>` : "";
       parts.push(
-        `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}${count}${region.hintsOff ? ` <small title="${escapeHtml(t("biomeHintsOffHere"))}">🔕</small>` : ""}</span></button>`,
+        `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}${count}${hintsMark(region, atlas)}</span></button>`,
       );
     });
     current.labels.forEach((label) => {
@@ -780,13 +793,36 @@ const Atlas = (() => {
     viewEl.dataset.tool = tool;
   }
 
-  // "Biome hints" on or off for this sheet; off and locked when a sheet it was cut from has them off.
+  const sheetName = (current) => (current.id === "world" ? t("atlasWorld") : current.name);
+
+  // "Biome hints" for this sheet, ticked when they are on here. The tooltip says which sheet
+  // decides when it is not this one, or that this region has them on inside one that has them off.
   function hintsToggle(current, atlas) {
-    const by = hintsOffBy(current, atlas);
-    const inherited = by && by !== current;
-    const name = by && (by.id === "world" ? t("atlasWorld") : by.name);
-    const title = inherited ? t("biomeHintsInherited", { name }) : t("biomeHintsHelp");
-    return `<label class="atlas-hints-toggle" title="${escapeHtml(title)}"><input type="checkbox" data-atlas="biome-hints" ${by ? "" : "checked"} ${inherited ? "disabled" : ""} /> ${escapeHtml(t("biomeHints"))}</label>`;
+    const here = hintsHere(current, atlas);
+    const parent = parentOf(current, atlas);
+    const parentHints = parent ? hintsHere(parent, atlas) : { on: true, by: null };
+    let title = t("biomeHintsHelp");
+    if (!here.on && here.by !== current) title = t("biomeHintsInherited", { name: sheetName(here.by) });
+    else if (here.on && here.by === current && !parentHints.on) title = t("biomeHintsOverride", { name: sheetName(parentHints.by) });
+    return `<label class="atlas-hints-toggle" title="${escapeHtml(title)}"><input type="checkbox" data-atlas="biome-hints" ${here.on ? "checked" : ""} /> ${escapeHtml(t("biomeHints"))}</label>`;
+  }
+
+  // 🔕 on a region's box where it turns biome hints off, 🔔 where it turns them back on.
+  function hintsMark(region, atlas) {
+    const parent = parentOf(region, atlas);
+    const parentOn = parent ? hintsHere(parent, atlas).on : true;
+    if (region.hints === "off" && parentOn) return ` <small title="${escapeHtml(t("biomeHintsOffHere"))}">🔕</small>`;
+    if (region.hints === "on" && !parentOn) return ` <small title="${escapeHtml(t("biomeHintsOnHere"))}">🔔</small>`;
+    return "";
+  }
+
+  // Ticking or unticking stores a setting only where it differs from the parent's; otherwise the
+  // region follows its parent again.
+  function setHints(current, on, atlas = atlasOf()) {
+    const parent = parentOf(current, atlas);
+    const parentOn = parent ? hintsHere(parent, atlas).on : true;
+    if (on === parentOn) delete current.hints;
+    else current.hints = on ? "on" : "off";
   }
 
   function renderImage() {
@@ -1210,14 +1246,14 @@ const Atlas = (() => {
       for (let x = Math.max(0, i - 2); x <= Math.min(current.w - 1, i + 2); x += 1) nearby.add(BIOMES[cells[y * current.w + x]].key);
     }
     const key = BIOMES[cells[j * current.w + i]].key;
-    const off = hintsOffBy(current, atlas);
+    const hints = hintsHere(current, atlas);
     return {
       key,
       name: biomeName(key, atlas),
       place: pathOf(current, atlas).join(" › "),
       nearby: [...nearby],
       names: { ...atlas.biomeNames },
-      hintsOff: off ? pathOf(off, atlas).join(" › ") : "",
+      hintsOff: hints.on ? "" : pathOf(hints.by, atlas).join(" › "),
     };
   }
 
@@ -1564,8 +1600,7 @@ const Atlas = (() => {
     const action = field.dataset.atlas;
     if (action === "sheet") showSheet(field.value);
     else if (action === "biome-hints") {
-      if (field.checked) delete current.hintsOff;
-      else current.hintsOff = true;
+      setHints(current, field.checked);
       changed();
       renderAll();
     }
