@@ -1446,6 +1446,7 @@ button:hover,
 .atlas-view[data-tool="shape"] .atlas-viewport,
 .atlas-view[data-tool="range"] .atlas-viewport,
 .atlas-view[data-tool="river"] .atlas-viewport,
+.atlas-view[data-tool="seaice"] .atlas-viewport,
 .atlas-view[data-tool="pin"] .atlas-viewport {
   cursor: crosshair;
 }
@@ -1504,6 +1505,7 @@ button:hover,
 .atlas-view[data-tool="shape"] .atlas-label,
 .atlas-view[data-tool="range"] .atlas-label,
 .atlas-view[data-tool="river"] .atlas-label,
+.atlas-view[data-tool="seaice"] .atlas-label,
 .atlas-view[data-tool="pin"] .atlas-label {
   pointer-events: none;
 }
@@ -1529,6 +1531,27 @@ button:hover,
   stroke: var(--river);
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.atlas-rivers .atlas-river-ink {
+  stroke: var(--river-ink);
+}
+
+/* Compass rose and frame of the illustrated map styles. */
+.atlas-decor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.atlas-decor text {
+  font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
 }
 
 .atlas-rivers .atlas-river-hit {

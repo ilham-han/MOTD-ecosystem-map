@@ -20,7 +20,7 @@ See `DEPLOY.md` for simple Netlify, GitHub Pages, and Vercel publishing steps.
 
 - Keep several worldbuilding projects side by side (for example *The World of Ants* and *Subnautica*).
 - Give each project several ecosystem maps (for example *Nest*, *Surface forest*, *Lost River*) and switch between them with tabs.
-- Draw a **World map** of the whole world: paint biomes (and rename them), generate one (Pangea, Continents, Archipelago, Island), or upload your own map image and turn its colours into biomes; shape it with natural patches (forests, seas, deserts), mountain ranges, rivers, polar ice caps and biomes worked out from the climate; add names, cut out **regions** (and regions inside regions) for more detail, and pin ecosystem maps where they live, with hints when an ecosystem does not fit its biome.
+- Draw a **World map** of the whole world: paint biomes (and rename them), generate one (Pangea, Continents, Archipelago, Island), or upload your own map image and turn its colours into biomes; shape it with natural patches (forests, seas, deserts), mountain ranges, rivers, polar ice caps and biomes worked out from the climate; add names, cut out **regions** (and regions inside regions) for more detail, drawn as illustrated maps (parchment, clean or watercolour, with a compass rose), and pin ecosystem maps where they live, with hints when an ecosystem does not fit its biome.
 - Describe the whole world (oxygen, gravity, day length, climate…) in the **World** section, with Earth values for comparison, and each map's own ecosystem (habitat type, energy source, light, water…) in the **Ecosystem map** section. Hints point out conditions that life as we know it would struggle with; each can be ignored.
 - Add organisms, creatures, plants, parasites, decomposers, and apex threats.
 - Connect them with relationships like eats, infects, hosts, protects, and competes with. Each relationship type has its own line colour (eats red, infects orange, pollinates yellow, hosts purple, competes with blue, protects green) and its own line pattern (solid, dashed, dotted, dash-dot, dash-dot-dot, double dash), shown in the legend. The patterns keep the lines apart for colour-blind viewers and when labels are off.
@@ -231,8 +231,9 @@ Besides **Paint** and **Fill**, these tools shape a map faster. Each can be undo
 | **⬭ Natural shape** | Drag a box: the chosen biome fills about that much, an ellipse with a warped, noisy edge. A forest, savanna or desert; with *Ocean* a sea or a bay cut into the land; with *Lake* a lake. |
 | **⛰ Mountain range** | Drag a line along the range: mountains follow it with a winding crest, swelling and narrowing, tapered at both ends. **Width** sets how broad; **Snowy peaks** puts ice along the crest. |
 | **〰 River** | *Click a source*: the river runs from there to the nearest sea, lake or river by the easiest way, going round mountains where it can, so a second river can join the first as a tributary. *Draw by hand*: drag from the source to the mouth. Rivers widen toward the mouth; **Width** sets how wide. **Rivers from mountains** starts several rivers at the edges of the mountains, farthest from the sea first (without mountains, on the land farthest from the sea). Right-click a river to remove it. |
-| **Add poles** (world map) | Ice caps with a ragged edge over the top and bottom of the world, on sea and land (sea ice), with tundra on the land beside them. |
-| **Biomes by climate** | Works out every land biome again, as **Generate** does: temperature from latitude (the middle of the world map is the equator; a region knows where it lies on the world), cooler next to mountains; moisture from noise, wetter near the sea; wetlands next to lakes and rivers; mangroves on warm, wet sea coasts. Seas, lakes and mountains stay. |
+| **🧊 Sea ice** (regions) | A brush that paints ice on the sea and lakes only (pack ice, frozen bays); the land stays. Sea ice forms on salty sea water, unlike glaciers and ice sheets, which come from snow on land ([NSIDC: fast ice](https://nsidc.org/learn/cryosphere-glossary/fast-ice)). |
+| **Add poles** (world map) | Ice caps with a ragged edge on the land at the top and bottom of the world, with tundra beside them. The polar sea stays open on the world map; paint sea ice in a region. |
+| **Biomes by climate** | Works out every land biome again, as **Generate** does: temperature from latitude (the middle of the world map is the equator; a region knows where it lies on the world), cooler next to mountains; moisture from noise, wetter near the sea, drier behind mountains (below); wetlands next to lakes and rivers; mangroves on warm, wet sea coasts. Seas, lakes and mountains stay. |
 
 **Keep seas and lakes** (with Paint, Natural shape and Mountain range) changes land only.
 
@@ -243,9 +244,30 @@ least-cost flow routing in GIS
 The map has no heights, so mountains simply cost more to cross; rivers end where they meet other
 water, as streams join and drain a watershed
 ([USGS: watersheds and drainage basins](https://www.usgs.gov/water-science-school/science/watersheds-and-drainage-basins)).
-It is a drawing aid, not hydrology: it does not model rainfall, rain shadows (dry land behind
-mountains, [National Geographic: rain shadow](https://education.nationalgeographic.org/resource/rain-shadow/))
-or rivers that end inland. A new region keeps the parts of its parent's rivers inside it.
+It is a drawing aid, not hydrology: it does not model rainfall or rivers that end inland.
+
+**Wind and rain shadow.** The world has Earth's prevailing surface winds by latitude: trade winds
+from the east up to 30°, westerlies from the west between 30° and 60°, polar easterlies beyond
+([NOAA JetStream: global circulations](https://www.noaa.gov/jetstream/global/global-circulations),
+[Britannica: atmospheric circulation](https://www.britannica.com/science/atmospheric-circulation)).
+**Biomes by climate** makes the land downwind of a mountain range drier, fading over about ten
+world cells, and the slopes facing the wind a little wetter: moist air rising over a range drops
+its rain on the windward side and comes down dry on the other
+([National Geographic: rain shadow](https://education.nationalgeographic.org/resource/rain-shadow/)).
+The bands are fixed (no seasons, monsoons or local winds), and the strength of the effect is this
+app's choice.
+
+### Region map style
+
+A region (not the world map) is drawn as an illustrated map by default: biome colours softened on
+paper, inked coasts with ripple lines offshore, rivers with inked banks, small symbols for each
+biome (conifers, broadleaf and tropical trees, mangroves on stilt roots, peaks with a shaded side,
+grass tufts, acacias, shrubs, dunes, reeds, waves), and a frame with a compass rose that shows the
+region's prevailing wind. **Map style** in the toolbar chooses *Illustrated: parchment* (aged
+paper), *Illustrated: clean* (no texture), *Illustrated: watercolour* (blotchy washes, darker
+edges) or *Flat colours* as on the world map; **Compass rose and frame** hides or shows the
+decoration. Symbols are placed the same way each time for a region, so they do not jump while
+you paint. A new region keeps the parts of its parent's rivers inside it.
 **Generate** removes the rivers, since they would not fit the new land.
 
 ### Biome hints

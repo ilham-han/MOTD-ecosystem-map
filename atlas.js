@@ -12,12 +12,15 @@
  * Stored in the project record (project.data.atlas), so it syncs like the World section:
  *   { world: sheet, regions: [sheet], biomeNames: { biomeKey: name } }
  *   sheet = { id, name, w, h, cells, labels: [{ id, x, y, text, size }], pins: [{ id, x, y, mapId }],
- *             rivers: [{ id, points: [[x, y]…], width }], imageId, paintOpacity, parentId?, bounds?, hints? }
+ *             rivers: [{ id, points: [[x, y]…], width }], imageId, paintOpacity, parentId?, bounds?, hints?,
+ *             style?, decor? }
  *   (x, y in cells; a region is cut from its parent sheet, the world or another region, and bounds
  *   is its part of the parent, in the parent's cells.)
  * cells is run-length text: "code*count.code*count…", code = index in BIOMES.
  * A river runs from its source (first point) to its mouth (last point) and widens on the way;
  * width is in cells at the mouth.
+ * style (regions only): "parchment" (default), "clean" or "watercolor" draw the region as an
+ * illustrated map; "flat" as plain colours like the world. decor: false hides its compass rose and frame.
  * biomeNames holds the project's own names for biomes ("Fungal marsh" for Wetland).
  * hints: "off" turns biome hints off on a sheet and in the regions inside it, for places that
  * follow other rules than Earth's; "on" turns them back on in a region inside one that has them
@@ -171,6 +174,8 @@ const Atlas = (() => {
       };
     }
     if (typeof source.parentId === "string" && source.parentId) result.parentId = source.parentId;
+    if (STYLES.includes(source.style)) result.style = source.style;
+    if (source.decor === false) result.decor = false;
     if (source.hints === "off" || source.hints === "on") result.hints = source.hints;
     else if (source.hintsOff === true) result.hints = "off";
     return result;
@@ -394,21 +399,71 @@ const Atlas = (() => {
     return { indices, weights };
   }
 
+  // Map styles. "flat": plain biome colours (the world map). The illustrated styles, for regions,
+  // soften the colours onto paper, ink the coasts with ripple lines offshore and draw small
+  // symbols for each biome (trees, mountains, dunes, reeds…), like a hand-drawn map.
+  const STYLES = ["flat", "parchment", "clean", "watercolor"];
+  const PAPER = { parchment: [234, 217, 178], clean: [250, 249, 244], watercolor: [247, 241, 228] };
+  const PAPER_MIX = { parchment: 0.48, clean: 0.16, watercolor: 0.14 };
+  // Sea colours (shallow, deep) of each illustrated style.
+  const SEA = {
+    parchment: [[168, 184, 166], [126, 150, 146]],
+    clean: [[178, 214, 228], [112, 162, 194]],
+    watercolor: [[150, 194, 212], [92, 142, 178]],
+  };
+  const INK = { parchment: [74, 56, 38], clean: [52, 64, 74], watercolor: [70, 58, 48] };
+  const styleOf = (current) => (current.id === "world" ? "flat" : current.style || "parchment");
+
+  const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const rgb = (c, alpha = 1) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${alpha})`;
+
+  // A biome's colour on the paper of a style.
+  function styledColor(style, code) {
+    const base = BIOMES[code].color;
+    return style === "flat" ? base : mix(base, PAPER[style], PAPER_MIX[style]);
+  }
+
+  // A number in [0, 1) from integers, for paper grain and symbol placement.
+  function hash3(a, b, c) {
+    let value = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 1442695041);
+    value = Math.imul(value ^ (value >>> 13), 1274126177);
+    return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
+  }
+
+  function hashText(text) {
+    let value = 2166136261;
+    for (let index = 0; index < text.length; index += 1) value = Math.imul(value ^ text.charCodeAt(index), 16777619);
+    return value >>> 0;
+  }
+
+  const paperNoise = noise(9157);
+
   function drawRect(current, cells, cellX0 = 0, cellY0 = 0, cellX1 = current.w, cellY1 = current.h) {
     const { w, h } = current;
+    const style = styleOf(current);
+    const fancy = style !== "flat";
     const dist = coastDistance(cells, w, h);
     const x0 = Math.max(0, Math.floor(cellX0) * PX);
     const y0 = Math.max(0, Math.floor(cellY0) * PX);
     const x1 = Math.min(w * PX, Math.ceil(cellX1) * PX);
     const y1 = Math.min(h * PX, Math.ceil(cellY1) * PX);
     if (x1 <= x0 || y1 <= y0) return;
+    // Ink lines look at the neighbouring pixels, so the illustrated styles work one pixel wider.
+    const margin = fancy ? 2 : 0;
+    const ax0 = Math.max(0, x0 - margin);
+    const ay0 = Math.max(0, y0 - margin);
+    const ax1 = Math.min(w * PX, x1 + margin);
+    const ay1 = Math.min(h * PX, y1 + margin);
+    const W = ax1 - ax0;
+    const H = ay1 - ay0;
+    const codes = new Uint8Array(W * H);
+    const shore = new Float32Array(W * H);
+    const depths = new Float32Array(W * H);
     const columns = [];
-    for (let px = x0; px < x1; px += 1) columns.push(taps((px + 0.5) / PX - 0.5, w));
-    const image = ctx.createImageData(x1 - x0, y1 - y0);
-    const out = image.data;
+    for (let px = ax0; px < ax1; px += 1) columns.push(taps((px + 0.5) / PX - 0.5, w));
     const totals = new Float32Array(BIOMES.length);
     let at = 0;
-    for (let py = y0; py < y1; py += 1) {
+    for (let py = ay0; py < ay1; py += 1) {
       const row = taps((py + 0.5) / PX - 0.5, h);
       for (let column = 0; column < columns.length; column += 1) {
         const col = columns[column];
@@ -435,36 +490,325 @@ const Atlas = (() => {
           for (let code = 2; code < totals.length; code += 1) if (totals[code] > totals[land]) land = code;
           best = land;
         }
+        codes[at] = best;
+        shore[at] = oceanShare;
+        depths[at] = depth / sum;
+        at += 1;
+      }
+    }
+    const image = ctx.createImageData(W, H);
+    const out = image.data;
+    const palette = BIOMES.map((biome, code) => styledColor(style, code));
+    const deep = fancy ? SEA[style][1] : DEEP;
+    const shallow = fancy ? SEA[style][0] : SHALLOW;
+    const ink = INK[style];
+    const wet = (code) => code === OCEAN || code === LAKE;
+    const edge = Math.min(w, h) * PX * 0.08;
+    at = 0;
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1, at += 1) {
+        const best = codes[at];
         let r;
         let g;
         let bl;
         if (best === OCEAN) {
-          const k = Math.min(1, Math.max(0, (depth / sum - 0.6) / 4.5));
-          r = SHALLOW[0] + (DEEP[0] - SHALLOW[0]) * k;
-          g = SHALLOW[1] + (DEEP[1] - SHALLOW[1]) * k;
-          bl = SHALLOW[2] + (DEEP[2] - SHALLOW[2]) * k;
+          const k = Math.min(1, Math.max(0, (depths[at] - 0.6) / 4.5));
+          r = shallow[0] + (deep[0] - shallow[0]) * k;
+          g = shallow[1] + (deep[1] - shallow[1]) * k;
+          bl = shallow[2] + (deep[2] - shallow[2]) * k;
         } else {
-          [r, g, bl] = BIOMES[best].color;
-          // A darker rim along the coast.
-          if (oceanShare > 0.3) {
+          [r, g, bl] = palette[best];
+          // A darker rim along the coast (the illustrated styles ink it instead).
+          if (!fancy && shore[at] > 0.3) {
             r *= 0.74;
             g *= 0.74;
             bl *= 0.74;
           }
         }
-        out[at] = r;
-        out[at + 1] = g;
-        out[at + 2] = bl;
-        out[at + 3] = 255;
-        at += 4;
+        if (fancy) {
+          const px = ax0 + x;
+          const py = ay0 + y;
+          // Paper: fine grain everywhere but "clean"; blotches for watercolour; darker edges on parchment.
+          let light = 1;
+          if (style !== "clean") light += (hash3(px, py, 7) - 0.5) * 0.05;
+          if (style === "watercolor") light += (paperNoise(px / 60, py / 60, 3) - 0.5) * 0.32;
+          if (style === "parchment") {
+            light += (paperNoise(px / 120, py / 120, 2) - 0.5) * 0.1;
+            const fromEdge = Math.min(px, py, w * PX - px, h * PX - py);
+            if (fromEdge < edge) light -= 0.14 * (1 - fromEdge / edge) ** 2;
+          }
+          // Ink: the coast (water next to land), ripple lines offshore, pigment at biome borders.
+          let inkAlpha = 0;
+          const isWet = wet(best);
+          let border = false;
+          for (let dy = -1; dy <= 1 && inkAlpha < 1; dy += 1) {
+            const yy = y + dy;
+            if (yy < 0 || yy >= H) continue;
+            for (let dx = -1; dx <= 1; dx += 1) {
+              const xx = x + dx;
+              if (xx < 0 || xx >= W) continue;
+              const other = codes[yy * W + xx];
+              if (wet(other) !== isWet) {
+                inkAlpha = 1;
+                break;
+              }
+              if (other !== best) border = true;
+            }
+          }
+          if (!inkAlpha && best === OCEAN) {
+            const d = depths[at];
+            if (Math.abs(d - 1.15) < 0.09) inkAlpha = 0.6;
+            else if (Math.abs(d - 2.3) < 0.08 && paperNoise(px / 9, py / 9, 1) > 0.42) inkAlpha = 0.4;
+          }
+          if (!inkAlpha && border && style === "watercolor") light -= 0.18;
+          r *= light;
+          g *= light;
+          bl *= light;
+          if (inkAlpha) {
+            r += (ink[0] - r) * inkAlpha;
+            g += (ink[1] - g) * inkAlpha;
+            bl += (ink[2] - bl) * inkAlpha;
+          }
+        }
+        const o = at * 4;
+        out[o] = r;
+        out[o + 1] = g;
+        out[o + 2] = bl;
+        out[o + 3] = 255;
       }
     }
-    ctx.putImageData(image, x0, y0);
+    ctx.putImageData(image, ax0, ay0, x0 - ax0, y0 - ay0, x1 - x0, y1 - y0);
+    if (fancy) drawSymbols(current, cells, style, x0, y0, x1, y1);
   }
+
+  // ----- Symbols of the illustrated styles -----
+
+  const SYMBOL_STEP = 2.6; // cells between symbols
+  // How likely a grid point gets a symbol, per biome.
+  const SYMBOL_DENSITY = {
+    ocean: 0.05,
+    lake: 0.12,
+    ice: 0.14,
+    tundra: 0.3,
+    taiga: 1,
+    temperateForest: 1,
+    temperateRainforest: 1,
+    tropicalRainforest: 1,
+    wetland: 0.65,
+    grassland: 0.4,
+    savanna: 0.5,
+    semiArid: 0.4,
+    desert: 0.35,
+    mountain: 0.95,
+    mangrove: 0.9,
+  };
+
+  // The symbols whose drawing can reach into the pixel box, back to front.
+  function symbolsIn(current, cells, x0, y0, x1, y1) {
+    const { w, h } = current;
+    const seed = hashText(current.id) % 100000;
+    const onRiver = riverCells(current);
+    const nearWater = coastDistance(cells.map((code) => (isWater(code) ? 1 : OCEAN)), w, h, 3);
+    const fromLand = coastDistance(cells, w, h, 5);
+    const reach = 4; // cells a symbol may stick out
+    const g0x = Math.max(0, Math.floor((x0 / PX - reach) / SYMBOL_STEP));
+    const g1x = Math.ceil((x1 / PX + reach) / SYMBOL_STEP);
+    const g0y = Math.max(0, Math.floor((y0 / PX - reach) / SYMBOL_STEP));
+    const g1y = Math.ceil((y1 / PX + reach) / SYMBOL_STEP);
+    const found = [];
+    for (let gy = g0y; gy <= g1y; gy += 1) {
+      for (let gx = g0x; gx <= g1x; gx += 1) {
+        const cx = (gx + 0.15 + 0.7 * hash3(gx, gy, seed)) * SYMBOL_STEP;
+        const cy = (gy + 0.15 + 0.7 * hash3(gx, gy, seed + 1)) * SYMBOL_STEP;
+        if (cx >= w || cy >= h) continue;
+        const index = Math.floor(cy) * w + Math.floor(cx);
+        const code = cells[index];
+        const key = BIOMES[code].key;
+        if (hash3(gx, gy, seed + 2) > SYMBOL_DENSITY[key] || onRiver[index]) continue;
+        if (code === OCEAN && fromLand[index] < 4) continue; // waves only in open sea
+        if (!isWater(code) && nearWater[index] <= 1 && key !== "mangrove" && key !== "wetland") continue; // a clean coast
+        found.push({ x: cx * PX, y: cy * PX, key, code, r: hash3(gx, gy, seed + 3) });
+      }
+    }
+    return found.sort((a, b) => a.y - b.y);
+  }
+
+  function drawSymbols(current, cells, style, x0, y0, x1, y1) {
+    const ink = rgb(INK[style]);
+    const faint = rgb(INK[style], 0.55);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.clip();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 1.2;
+    const s = SYMBOL_STEP * PX * 0.62; // symbol size in pixels
+    symbolsIn(current, cells, x0, y0, x1, y1).forEach((symbol) => {
+      const fill = rgb(mix(styledColor(style, symbol.code), INK[style], 0.28));
+      const light = rgb(styledColor(style, symbol.code));
+      drawSymbol(symbol, s * (0.85 + symbol.r * 0.3), { ink, faint, fill, light });
+    });
+    ctx.restore();
+  }
+
+  function drawSymbol({ x, y, key, r }, s, colors) {
+    const { ink, faint, fill, light } = colors;
+    const stroke = (color = ink) => {
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    };
+    const shape = (color) => {
+      ctx.fillStyle = color;
+      ctx.fill();
+      stroke();
+    };
+    const trunk = (top, bottom) => {
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+      stroke();
+    };
+    const tuft = (cx, cy, size, color = ink) => {
+      ctx.beginPath();
+      ctx.moveTo(cx - size * 0.35, cy - size * 0.45);
+      ctx.lineTo(cx - size * 0.1, cy);
+      ctx.moveTo(cx, cy - size * 0.6);
+      ctx.lineTo(cx, cy);
+      ctx.moveTo(cx + size * 0.35, cy - size * 0.45);
+      ctx.lineTo(cx + size * 0.1, cy);
+      stroke(color);
+    };
+    if (key === "taiga" || key === "temperateRainforest") {
+      // A conifer: two stacked triangles on a trunk.
+      const tall = key === "taiga" ? 1 : 1.2;
+      trunk(y - s * 0.2, y);
+      ctx.beginPath();
+      ctx.moveTo(x, y - s * 1.05 * tall);
+      ctx.lineTo(x + s * 0.28, y - s * 0.55 * tall);
+      ctx.lineTo(x + s * 0.16, y - s * 0.55 * tall);
+      ctx.lineTo(x + s * 0.36, y - s * 0.2);
+      ctx.lineTo(x - s * 0.36, y - s * 0.2);
+      ctx.lineTo(x - s * 0.16, y - s * 0.55 * tall);
+      ctx.lineTo(x - s * 0.28, y - s * 0.55 * tall);
+      ctx.closePath();
+      shape(fill);
+    } else if (key === "temperateForest") {
+      trunk(y - s * 0.35, y);
+      ctx.beginPath();
+      ctx.ellipse(x, y - s * 0.62, s * 0.34, s * 0.36, 0, 0, Math.PI * 2);
+      shape(fill);
+    } else if (key === "tropicalRainforest") {
+      trunk(y - s * 0.4, y);
+      ctx.beginPath();
+      ctx.arc(x - s * 0.22, y - s * 0.6, s * 0.24, 0, Math.PI * 2);
+      ctx.arc(x + s * 0.22, y - s * 0.6, s * 0.24, 0, Math.PI * 2);
+      ctx.moveTo(x + s * 0.24, y - s * 0.85);
+      ctx.arc(x, y - s * 0.85, s * 0.24, 0, Math.PI * 2);
+      shape(fill);
+    } else if (key === "mangrove") {
+      ctx.beginPath();
+      ctx.ellipse(x, y - s * 0.62, s * 0.36, s * 0.26, 0, 0, Math.PI * 2);
+      shape(fill);
+      // Stilt roots.
+      ctx.beginPath();
+      ctx.moveTo(x, y - s * 0.4);
+      ctx.quadraticCurveTo(x - s * 0.3, y - s * 0.2, x - s * 0.34, y);
+      ctx.moveTo(x, y - s * 0.4);
+      ctx.lineTo(x, y);
+      ctx.moveTo(x, y - s * 0.4);
+      ctx.quadraticCurveTo(x + s * 0.3, y - s * 0.2, x + s * 0.34, y);
+      stroke();
+    } else if (key === "mountain") {
+      // A peak with its shaded side.
+      const m = s * 1.7;
+      const peak = x + (r - 0.5) * m * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(x - m * 0.5, y);
+      ctx.lineTo(peak, y - m * 0.75);
+      ctx.lineTo(x + m * 0.5, y);
+      ctx.closePath();
+      shape(light);
+      ctx.beginPath();
+      ctx.moveTo(peak, y - m * 0.75);
+      ctx.lineTo(x + m * 0.5, y);
+      ctx.lineTo(peak + m * 0.05, y);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x - m * 0.5, y);
+      ctx.lineTo(peak, y - m * 0.75);
+      ctx.lineTo(x + m * 0.5, y);
+      stroke();
+    } else if (key === "savanna") {
+      tuft(x - s * 0.2, y, s * 0.5);
+      if (r < 0.3) {
+        // An acacia: a flat crown on a thin trunk.
+        trunk(y - s * 0.55, y);
+        ctx.beginPath();
+        ctx.ellipse(x, y - s * 0.62, s * 0.42, s * 0.12, 0, 0, Math.PI * 2);
+        shape(fill);
+      }
+    } else if (key === "grassland") {
+      tuft(x, y, s * 0.55);
+    } else if (key === "tundra") {
+      tuft(x, y, s * 0.4, faint);
+    } else if (key === "semiArid") {
+      ctx.beginPath();
+      ctx.arc(x, y - s * 0.15, s * 0.16, 0, Math.PI * 2);
+      shape(fill);
+      ctx.beginPath();
+      ctx.arc(x + s * 0.3, y - s * 0.05, s * 0.06, 0, Math.PI * 2);
+      ctx.arc(x - s * 0.28, y - s * 0.02, s * 0.05, 0, Math.PI * 2);
+      ctx.fillStyle = ink;
+      ctx.fill();
+    } else if (key === "desert") {
+      // A dune: a curved crest with its shadow.
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.5, y);
+      ctx.quadraticCurveTo(x - s * 0.05, y - s * 0.45, x + s * 0.5, y);
+      stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.02, y - s * 0.22);
+      ctx.quadraticCurveTo(x + s * 0.12, y - s * 0.05, x + s * 0.05, y);
+      stroke(faint);
+    } else if (key === "wetland") {
+      ctx.beginPath();
+      [-0.2, 0, 0.2].forEach((k, i) => {
+        ctx.moveTo(x + s * k, y);
+        ctx.lineTo(x + s * k + s * 0.05 * (i - 1), y - s * (0.4 + 0.15 * (i % 2)));
+      });
+      stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.45, y + s * 0.05);
+      ctx.lineTo(x - s * 0.15, y + s * 0.05);
+      ctx.moveTo(x + s * 0.15, y + s * 0.05);
+      ctx.lineTo(x + s * 0.45, y + s * 0.05);
+      stroke(faint);
+    } else if (key === "ice") {
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.3, y - s * 0.1);
+      ctx.lineTo(x - s * 0.05, y + s * 0.05);
+      ctx.lineTo(x + s * 0.1, y - s * 0.12);
+      ctx.lineTo(x + s * 0.32, y);
+      stroke(faint);
+    } else if (key === "ocean" || key === "lake") {
+      // A wave mark.
+      const k = key === "lake" ? 0.6 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.5 * k, y);
+      ctx.quadraticCurveTo(x - s * 0.25 * k, y - s * 0.22 * k, x, y);
+      ctx.quadraticCurveTo(x + s * 0.25 * k, y + s * 0.22 * k, x + s * 0.5 * k, y);
+      stroke(faint);
+    }
+  }
+
+  const drawKey = (current) => `${current.id}|${current.w}x${current.h}|${styleOf(current)}|${current.cells}|${styleOf(current) === "flat" ? "" : JSON.stringify(current.rivers)}`;
 
   function drawAll(force = false) {
     const current = sheet();
-    const key = `${current.id}|${current.w}x${current.h}|${current.cells}`;
+    const key = drawKey(current);
     if (!force && key === drawn) return;
     drawn = key;
     if (canvasEl.width !== current.w * PX || canvasEl.height !== current.h * PX) {
@@ -712,7 +1056,7 @@ const Atlas = (() => {
   function renderOverlay() {
     const current = sheet();
     const atlas = atlasOf();
-    const parts = [riversSvg(current)];
+    const parts = [riversSvg(current), decorSvg(current, atlas)];
     childrenOf(current.id, atlas).forEach((region) => {
       if (!region.bounds) return;
       const { x, y, w, h } = region.bounds;
@@ -742,21 +1086,98 @@ const Atlas = (() => {
   // Rivers as lines in cell units, wider toward the mouth (drawn in pieces of growing width).
   function riversSvg(current) {
     if (!current.rivers.length) return "";
+    const style = styleOf(current);
+    const fancy = style !== "flat";
+    const color = fancy ? rgb(mix([84, 140, 178], PAPER[style], 0.2)) : RIVER_COLOR;
+    const ink = fancy ? rgb(INK[style]) : "transparent";
     const line = (points) => `M${points.map(([x, y]) => `${x} ${y}`).join("L")}`;
     const rivers = current.rivers.map((river) => {
       const { points } = river;
       const last = points.length - 1;
       const pieces = [];
       const PIECE = 6;
+      const inked = [];
       for (let start = 0; start < last; start += PIECE) {
         const end = Math.min(last, start + PIECE);
         const width = river.width * (0.5 + 0.5 * ((start + end) / 2 / last));
-        pieces.push(`<path d="${line(points.slice(start, end + 1))}" stroke-width="${width.toFixed(2)}"/>`);
+        const d = line(points.slice(start, end + 1));
+        pieces.push(`<path d="${d}" stroke-width="${width.toFixed(2)}"/>`);
+        // Illustrated maps draw the banks in ink.
+        if (fancy) inked.push(`<path class="atlas-river-ink" d="${d}" stroke-width="${(width + 0.4).toFixed(2)}"/>`);
       }
+      pieces.unshift(...inked);
       const hit = `<path class="atlas-river-hit" d="${line(points)}" stroke-width="${Math.max(1.4, river.width * 2).toFixed(2)}"/>`;
       return `<g class="atlas-river" data-river="${escapeHtml(river.id)}">${pieces.join("")}${hit}</g>`;
     });
-    return `<svg class="atlas-rivers" viewBox="0 0 ${current.w} ${current.h}" width="${current.w * PX}" height="${current.h * PX}" preserveAspectRatio="none" aria-hidden="true" style="--river:${RIVER_COLOR}">${rivers.join("")}</svg>`;
+    return `<svg class="atlas-rivers" viewBox="0 0 ${current.w} ${current.h}" width="${current.w * PX}" height="${current.h * PX}" preserveAspectRatio="none" aria-hidden="true" style="--river:${color};--river-ink:${ink}">${rivers.join("")}</svg>`;
+  }
+
+  // Prevailing surface winds on an Earth-like planet, by latitude in degrees: trade winds from the
+  // east below 30°, westerlies from the west to 60°, polar easterlies beyond (README, "World map").
+  const windBand = (latitude) => (latitude < 30 ? "trade" : latitude < 60 ? "westerly" : "polar");
+
+  // The latitude (0–90°) of a row of a sheet; the middle of the world map is the equator.
+  function latitudeOf(current, y, atlas = atlasOf()) {
+    const place = onWorld(current, atlas);
+    return Math.abs((place.y0 + y * place.sy) / atlas.world.h - 0.5) * 180;
+  }
+
+  // Compass rose, prevailing wind and frame of the illustrated styles, in the canvas' pixels.
+  function decorSvg(current, atlas) {
+    const style = styleOf(current);
+    if (style === "flat" || current.decor === false) return "";
+    const W = current.w * PX;
+    const H = current.h * PX;
+    const ink = rgb(INK[style]);
+    const paper = rgb(PAPER[style]);
+    const unit = Math.min(W, H);
+    const b = unit * 0.012;
+    const f = (value) => value.toFixed(1);
+    const parts = [
+      `<rect x="${f(b)}" y="${f(b)}" width="${f(W - 2 * b)}" height="${f(H - 2 * b)}" fill="none" stroke="${ink}" stroke-width="${f(b * 0.5)}"/>`,
+      `<rect x="${f(b * 1.6)}" y="${f(b * 1.6)}" width="${f(W - 3.2 * b)}" height="${f(H - 3.2 * b)}" fill="none" stroke="${ink}" stroke-width="${f(b * 0.8)}" stroke-dasharray="${f(b * 0.45)} ${f(b * 1.1)}" opacity="0.75"/>`,
+      `<rect x="${f(b * 2.2)}" y="${f(b * 2.2)}" width="${f(W - 4.4 * b)}" height="${f(H - 4.4 * b)}" fill="none" stroke="${ink}" stroke-width="${f(b * 0.25)}"/>`,
+    ];
+    [
+      [b * 0.4, b * 0.4],
+      [W - b * 3.4, b * 0.4],
+      [b * 0.4, H - b * 3.4],
+      [W - b * 3.4, H - b * 3.4],
+    ].forEach(([x, y]) => parts.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(b * 3)}" height="${f(b * 3)}" fill="${paper}" stroke="${ink}" stroke-width="${f(b * 0.35)}"/>`));
+    // The rose: four long points (north up) and four short ones, each half light, half dark.
+    const R = unit * 0.1;
+    const cx = b * 5 + R;
+    const cy = b * 5 + R * 1.2;
+    parts.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(R * 0.72)}" fill="${paper}" fill-opacity="0.7" stroke="${ink}" stroke-width="${f(R * 0.03)}"/>`);
+    for (let k = 7; k >= 0; k -= 1) {
+      const angle = (k * Math.PI) / 4 - Math.PI / 2;
+      const length = k % 2 ? R * 0.55 : R;
+      const half = R * (k % 2 ? 0.1 : 0.14);
+      const tip = [cx + Math.cos(angle) * length, cy + Math.sin(angle) * length];
+      const left = [cx + Math.cos(angle - Math.PI / 2) * half, cy + Math.sin(angle - Math.PI / 2) * half];
+      const right = [cx + Math.cos(angle + Math.PI / 2) * half, cy + Math.sin(angle + Math.PI / 2) * half];
+      const triangle = (side, fill) => `<polygon points="${f(cx)},${f(cy)} ${f(tip[0])},${f(tip[1])} ${f(side[0])},${f(side[1])}" fill="${fill}" stroke="${ink}" stroke-width="${f(R * 0.02)}"/>`;
+      parts.push(triangle(left, paper), triangle(right, ink));
+    }
+    parts.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(R * 0.07)}" fill="${ink}"/>`);
+    ["compassN", "compassE", "compassS", "compassW"].forEach((key, k) => {
+      const angle = (k * Math.PI) / 2 - Math.PI / 2;
+      parts.push(
+        `<text x="${f(cx + Math.cos(angle) * R * 1.2)}" y="${f(cy + Math.sin(angle) * R * 1.2)}" font-size="${f(R * 0.3)}" fill="${ink}" stroke="${paper}" stroke-width="${f(R * 0.06)}">${escapeHtml(t(key))}</text>`,
+      );
+    });
+    // The prevailing wind at the middle of the map: an arrow the way it blows.
+    const band = windBand(latitudeOf(current, current.h / 2, atlas));
+    const ay = cy + R * 1.75;
+    const toWest = band !== "westerly";
+    const head = toWest ? cx - R * 0.8 : cx + R * 0.8;
+    const tail = toWest ? cx + R * 0.8 : cx - R * 0.8;
+    const back = toWest ? R * 0.22 : -R * 0.22;
+    parts.push(
+      `<path d="M${f(tail)} ${f(ay)}L${f(head)} ${f(ay)}M${f(head + back)} ${f(ay - R * 0.14)}L${f(head)} ${f(ay)}L${f(head + back)} ${f(ay + R * 0.14)}" fill="none" stroke="${ink}" stroke-width="${f(R * 0.05)}" stroke-linecap="round"/>`,
+      `<text x="${f(cx)}" y="${f(ay + R * 0.38)}" font-size="${f(R * 0.24)}" fill="${ink}" stroke="${paper}" stroke-width="${f(R * 0.06)}">${escapeHtml(t(`wind_${band}`))}</text>`,
+    );
+    return `<svg class="atlas-decor" data-wind="${band}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${parts.join("")}</svg>`;
   }
 
   // A dashed line drawn while dragging a river or a mountain range.
@@ -793,6 +1214,7 @@ const Atlas = (() => {
     ["shape", "⬭"],
     ["range", "⛰"],
     ["river", "〰"],
+    ["seaice", "🧊"],
     ["label", "A"],
     ["region", "▭"],
     ["pin", "📍"],
@@ -802,9 +1224,11 @@ const Atlas = (() => {
     const atlas = atlasOf();
     const current = sheet();
     const inRegion = current.id !== "world";
-    const tools = TOOLS;
+    // Sea ice is for the detailed maps of regions.
+    if (tool === "seaice" && !inRegion) tool = "move";
+    const tools = TOOLS.filter(([key]) => key !== "seaice" || inRegion);
     const usesBiome = tool === "paint" || tool === "fill" || tool === "shape";
-    const usesSize = tool === "paint" || tool === "range";
+    const usesSize = tool === "paint" || tool === "range" || tool === "seaice";
     const usesKeep = tool === "paint" || tool === "shape" || tool === "range";
     const parent = inRegion ? sheetById(current.parentId || "world", atlas) : null;
     // Regions under their parent, indented by depth.
@@ -824,6 +1248,7 @@ const Atlas = (() => {
         </select>
         ${inRegion ? `<button type="button" data-atlas="rename-region">${escapeHtml(t("renameRegion"))}</button><button type="button" class="danger" data-atlas="delete-region">${escapeHtml(t("delete"))}</button>` : ""}
         ${hintsToggle(current, atlas)}
+        ${inRegion ? styleControls(current) : ""}
       </div>
       <div class="atlas-group atlas-tools" role="radiogroup" aria-label="${escapeHtml(t("atlasTools"))}">
         ${tools
@@ -880,6 +1305,14 @@ const Atlas = (() => {
     toolbar.querySelector('[data-atlas="sheet"]').value = current.id;
     helpEl.textContent = t(tool === "river" ? `help_river_${riverMode}` : `help_${tool}`);
     viewEl.dataset.tool = tool;
+  }
+
+  // A region's map style, and its compass rose and frame.
+  function styleControls(current) {
+    const style = styleOf(current);
+    const options = STYLES.map((key) => `<option value="${key}" ${key === style ? "selected" : ""}>${escapeHtml(t(`style_${key}`))}</option>`).join("");
+    const decor = style === "flat" ? "" : `<label class="atlas-check"><input type="checkbox" data-atlas="decor" ${current.decor === false ? "" : "checked"} /> ${escapeHtml(t("mapDecor"))}</label>`;
+    return `<label>${escapeHtml(t("mapStyle"))} <select data-atlas="map-style">${options}</select></label>${decor}`;
   }
 
   const sheetName = (current) => (current.id === "world" ? t("atlasWorld") : current.name);
@@ -941,7 +1374,7 @@ const Atlas = (() => {
 
   // ---------- Editing ----------
 
-  function paintAt(current, cells, x, y, code) {
+  function paintAt(current, cells, x, y, code, allow = settable) {
     const radius = brushSize / 2;
     const x0 = Math.max(0, Math.floor(x - radius));
     const x1 = Math.min(current.w - 1, Math.ceil(x + radius));
@@ -951,7 +1384,7 @@ const Atlas = (() => {
       for (let i = x0; i <= x1; i += 1) {
         const dx = i + 0.5 - x;
         const dy = j + 0.5 - y;
-        if (dx * dx + dy * dy <= radius * radius + 0.25 && settable(cells, j * current.w + i)) cells[j * current.w + i] = code;
+        if (dx * dx + dy * dy <= radius * radius + 0.25 && allow(cells, j * current.w + i)) cells[j * current.w + i] = code;
       }
     }
     return { x0, y0, x1: x1 + 1, y1: y1 + 1 };
@@ -1818,8 +2251,8 @@ const Atlas = (() => {
 
   // ----- Poles and climate -----
 
-  // Ice caps over the top and bottom of the world, sea included (sea ice), with a ragged edge,
-  // and a band of tundra on the land next to them.
+  // Ice caps on the land at the top and bottom of the world, with a ragged edge, and a band of
+  // tundra next to them. The sea stays open; sea ice is painted in regions (the Sea ice tool).
   function addPoles(seed = randomSeed()) {
     const current = sheet();
     if (current.id !== "world") return 0;
@@ -1840,8 +2273,9 @@ const Atlas = (() => {
           for (let depth = 0; depth < tundra && depth < h / 2; depth += 1) {
             const j = side ? h - 1 - depth : depth;
             const index = j * w + i;
+            if (isWater(cells[index])) continue; // the polar sea stays open on the world map
             if (depth < cap) set(index, CODE.ice);
-            else if (!isWater(cells[index]) && cells[index] !== MOUNTAIN && cells[index] !== CODE.ice) set(index, CODE.tundra);
+            else if (cells[index] !== MOUNTAIN && cells[index] !== CODE.ice) set(index, CODE.tundra);
           }
         });
       }
@@ -1889,6 +2323,36 @@ const Atlas = (() => {
       const fromMountain = coastDistance(cells.map((code) => (code === MOUNTAIN ? 1 : OCEAN)), w, h, 5);
       const onRiver = riverCells(current);
       const fresh = coastDistance(cells.map((code, index) => (code === LAKE || onRiver[index] ? 1 : OCEAN)), w, h, 4);
+      // Rain shadow: land downwind of mountains is drier, the slopes facing the wind wetter. The wind
+      // of each row follows its latitude (windBand); "reach" is about ten world cells.
+      const reach = Math.max(4, Math.min(80, Math.round(10 / place.sx)));
+      const shadow = new Float32Array(cells.length);
+      const windward = new Uint8Array(cells.length);
+      for (let j = 0; j < h; j += 1) {
+        const fromEast = windBand(latitudeOf(current, j + 0.5, atlas)) !== "westerly";
+        // Downwind: from the side the wind comes from.
+        let since = Infinity;
+        for (let step = 0; step < w; step += 1) {
+          const i = fromEast ? w - 1 - step : step;
+          const index = j * w + i;
+          if (cells[index] === MOUNTAIN) since = 0;
+          else {
+            since += 1;
+            if (since <= reach) shadow[index] = 1 - (since - 1) / reach;
+          }
+        }
+        // Upwind: the slopes before a range.
+        let until = Infinity;
+        for (let step = 0; step < w; step += 1) {
+          const i = fromEast ? step : w - 1 - step;
+          const index = j * w + i;
+          if (cells[index] === MOUNTAIN) until = 0;
+          else {
+            until += 1;
+            if (until <= reach / 3) windward[index] = 1;
+          }
+        }
+      }
       let count = 0;
       for (let index = 0; index < cells.length; index += 1) {
         const code = cells[index];
@@ -1901,7 +2365,12 @@ const Atlas = (() => {
           1 - Math.abs(wy - 0.5) * 2.1 - (fromMountain[index] <= 2 ? 0.12 : fromMountain[index] <= 4 ? 0.06 : 0) + (tempNoise(wx * 3 * aspect, wy * 3, 3) - 0.5) * 0.18;
         const moisture = Math.min(
           1,
-          moistNoise(wx * 2.6 * aspect, wy * 2.6, 3) * 1.25 + Math.max(0, 0.22 - fromWater[index] * 0.025) - 0.14 + (detail(i * 0.08, j * 0.08, 3) - 0.5) * 0.12,
+          moistNoise(wx * 2.6 * aspect, wy * 2.6, 3) * 1.25 +
+            Math.max(0, 0.22 - fromWater[index] * 0.025) -
+            0.14 +
+            (detail(i * 0.08, j * 0.08, 3) - 0.5) * 0.12 -
+            shadow[index] * 0.32 +
+            windward[index] * 0.08,
         );
         const biome = CODE[climateBiome(temperature, moisture, fresh[index] <= 2, fromSea[index] <= 1)];
         if (biome === code) continue;
@@ -1941,19 +2410,22 @@ const Atlas = (() => {
       viewEl.classList.add("is-panning");
       return;
     }
-    if (tool === "paint" && inside(current, point)) {
+    if ((tool === "paint" || tool === "seaice") && inside(current, point)) {
       pushUndo(current);
       const cells = cellsOf(current);
-      const code = event.altKey ? cells[Math.floor(point.y) * current.w + Math.floor(point.x)] : brushCode;
-      if (event.altKey) {
+      const picking = event.altKey && tool === "paint";
+      const code = picking ? cells[Math.floor(point.y) * current.w + Math.floor(point.x)] : tool === "seaice" ? CODE.ice : brushCode;
+      // Sea ice goes on water only.
+      const allow = tool === "seaice" ? (all, index) => isWater(all[index]) : settable;
+      if (picking) {
         brushCode = code;
         renderToolbar();
         viewport.releasePointerCapture(event.pointerId);
         undoStacks.get(current.id).pop();
         return;
       }
-      gesture = { kind: "paint", cells, last: point, ...state };
-      const box = paintAt(current, cells, point.x, point.y, brushCode);
+      gesture = { kind: "paint", cells, last: point, code, allow, ...state };
+      const box = paintAt(current, cells, point.x, point.y, code, allow);
       drawRect(current, cells, box.x0 - 7, box.y0 - 7, box.x1 + 7, box.y1 + 7);
       return;
     }
@@ -2012,7 +2484,7 @@ const Atlas = (() => {
       for (let step = 1; step <= steps; step += 1) {
         const x = gesture.last.x + ((point.x - gesture.last.x) * step) / steps;
         const y = gesture.last.y + ((point.y - gesture.last.y) * step) / steps;
-        const part = paintAt(current, gesture.cells, x, y, brushCode);
+        const part = paintAt(current, gesture.cells, x, y, gesture.code, gesture.allow);
         box = box ? { x0: Math.min(box.x0, part.x0), y0: Math.min(box.y0, part.y0), x1: Math.max(box.x1, part.x1), y1: Math.max(box.y1, part.y1) } : part;
       }
       gesture.last = point;
@@ -2049,7 +2521,7 @@ const Atlas = (() => {
     const current = sheet();
     if (done.kind === "paint") {
       storeCells(current, done.cells);
-      drawn = `${current.id}|${current.w}x${current.h}|${current.cells}`;
+      drawn = drawKey(current);
       changed();
       renderLegend();
       renderToolbar();
@@ -2314,6 +2786,15 @@ const Atlas = (() => {
     else if (action === "biome") {
       brushCode = Number(field.value);
       renderToolbar();
+    } else if (action === "map-style" && STYLES.includes(field.value)) {
+      current.style = field.value;
+      changed();
+      renderAll(true);
+    } else if (action === "decor") {
+      if (field.checked) delete current.decor;
+      else current.decor = false;
+      changed();
+      renderAll();
     } else if (action === "keep-water") keepWater = field.checked;
     else if (action === "snowy") snowyPeaks = field.checked;
     else if (action === "river-mode") {
@@ -2416,6 +2897,6 @@ const Atlas = (() => {
     decode,
     // for tests
     _state: () => ({ sheetId, tool, brushCode, brushSize, template, keepWater, snowyPeaks, riverMode, riverWidth }),
-    _tools: { applyShape, applyRange, riverFromClick, riversFromMountains, addPoles, climateBiomes, clipRivers, onWorld, smoothPath, simplifyPath },
+    _tools: { latitudeOf, windBand, styleOf, applyShape, applyRange, riverFromClick, riversFromMountains, addPoles, climateBiomes, clipRivers, onWorld, smoothPath, simplifyPath },
   };
 })();
