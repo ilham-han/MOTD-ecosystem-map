@@ -183,6 +183,12 @@ The checks are in `worldHints()` in `app.js`; the texts are the `hint…` keys i
 The first tab, **🌍 World map**, shows the project's world as a map, one level above the ecosystem
 maps: **world map → region → smaller region … → ecosystem map**.
 
+The map takes the whole workspace: its tools are in the **Map tools** panel on the right (map and
+view, tools, the chosen tool's settings, climate and landscape, generate, map image), and the left
+menu is hidden while the world map is open. **» Menu** on the map's edge brings the menu back;
+**»** in the panel hides the panel for even more room (**Map tools «** brings it back). Both
+choices are remembered on this device; the ecosystem maps keep their own menu setting.
+
 - **Paint** with a biome brush (Alt+click picks the biome under the pointer), or **Fill** a connected
   area. 15 biomes: ocean, lake, ice, tundra, boreal forest, temperate forest, temperate rainforest,
   tropical rainforest, wetland, grassland, savanna, semi-arid, desert, mountains and mangrove. The legend

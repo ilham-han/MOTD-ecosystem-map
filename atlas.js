@@ -93,6 +93,17 @@ const Atlas = (() => {
   const undoStacks = new Map(); // sheet id -> [snapshot]
   const decoded = new Map(); // sheet id -> { source, cells }
   let drawn = ""; // what the canvas shows: sheet id + cells text + language
+  // The map takes the room: the left menu is hidden while the atlas is open (unless shown again),
+  // and the tools sit in a panel on the right that can be hidden too. Remembered on this device.
+  const LAYOUT_KEY = "motd-atlas-layout";
+  const shell = document.querySelector(".app-shell");
+  let layout = { menu: false, panel: true };
+  try {
+    layout = { ...layout, ...JSON.parse(localStorage.getItem(LAYOUT_KEY) || "{}") };
+  } catch (error) {
+    // keep the defaults
+  }
+  let shellHadHiddenMenu = false;
 
   // ---------- Data ----------
 
@@ -1239,8 +1250,14 @@ const Atlas = (() => {
         addOptions(region.id, depth + 1);
       });
     addOptions("world", 1);
+    const undoable = (undoStacks.get(current.id) || []).length;
     toolbar.innerHTML = `
+      <div class="atlas-panel-head">
+        <strong>${escapeHtml(t("atlasPanel"))}</strong>
+        <button type="button" data-atlas="hide-panel" title="${escapeHtml(t("hidePanel"))}" aria-label="${escapeHtml(t("hidePanel"))}">»</button>
+      </div>
       <div class="atlas-group">
+        <h3 class="atlas-heading">${escapeHtml(t("panelMap"))}</h3>
         ${parent ? `<button type="button" data-atlas="up" title="${escapeHtml(t("atlasUp", { name: parent.id === "world" ? t("atlasWorld") : parent.name }))}">↑</button>` : ""}
         <select data-atlas="sheet" aria-label="${escapeHtml(t("atlasSheet"))}">
           <option value="world">${escapeHtml(t("atlasWorld"))}</option>
@@ -1250,7 +1267,14 @@ const Atlas = (() => {
         ${hintsToggle(current, atlas)}
         ${inRegion ? styleControls(current) : ""}
       </div>
+      <div class="atlas-group atlas-view-group">
+        <button type="button" data-atlas="undo" title="${escapeHtml(t("undo"))}" aria-label="${escapeHtml(t("undo"))}" ${undoable ? "" : "disabled"}>↶</button>
+        <button type="button" data-atlas="zoom-out" aria-label="${escapeHtml(t("zoomOut"))}">−</button>
+        <button type="button" data-atlas="zoom-in" aria-label="${escapeHtml(t("zoomIn"))}">+</button>
+        <button type="button" data-atlas="fit">${escapeHtml(t("zoomFit"))}</button>
+      </div>
       <div class="atlas-group atlas-tools" role="radiogroup" aria-label="${escapeHtml(t("atlasTools"))}">
+        <h3 class="atlas-heading">${escapeHtml(t("atlasTools"))}</h3>
         ${tools
           .map(
             ([key, icon]) =>
@@ -1259,6 +1283,7 @@ const Atlas = (() => {
           .join("")}
       </div>
       <div class="atlas-group" ${usesBiome || usesSize || usesKeep ? "" : "hidden"}>
+        <h3 class="atlas-heading">${escapeHtml(t("panelOptions"))}</h3>
         ${
           usesBiome
             ? `<label>${escapeHtml(t("biome"))}
@@ -1273,6 +1298,7 @@ const Atlas = (() => {
         ${tool === "range" ? `<label class="atlas-check"><input type="checkbox" data-atlas="snowy" ${snowyPeaks ? "checked" : ""} /> ${escapeHtml(t("snowyPeaks"))}</label>` : ""}
       </div>
       <div class="atlas-group" ${tool === "river" ? "" : "hidden"}>
+        <h3 class="atlas-heading">${escapeHtml(t("tool_river"))}</h3>
         <select data-atlas="river-mode" aria-label="${escapeHtml(t("riverMode"))}">
           <option value="auto" ${riverMode === "auto" ? "selected" : ""}>${escapeHtml(t("riverAuto"))}</option>
           <option value="draw" ${riverMode === "draw" ? "selected" : ""}>${escapeHtml(t("riverDraw"))}</option>
@@ -1281,27 +1307,25 @@ const Atlas = (() => {
         <button type="button" data-atlas="rivers-from-mountains" title="${escapeHtml(t("riversFromMountainsHelp"))}">${escapeHtml(t("riversFromMountains"))}</button>
       </div>
       <div class="atlas-group">
+        <h3 class="atlas-heading">${escapeHtml(t("panelClimate"))}</h3>
         ${inRegion ? "" : `<button type="button" data-atlas="poles" title="${escapeHtml(t("addPolesHelp"))}">${escapeHtml(t("addPoles"))}</button>`}
         <button type="button" data-atlas="climate" title="${escapeHtml(t("climateBiomesHelp"))}">${escapeHtml(t("climateBiomes"))}</button>
       </div>
       <div class="atlas-group">
+        <h3 class="atlas-heading">${escapeHtml(t("generate"))}</h3>
         <select data-atlas="template" aria-label="${escapeHtml(t("generateTemplate"))}">
           ${TEMPLATES.map((key) => `<option value="${key}" ${key === template ? "selected" : ""}>${escapeHtml(t(`gen_${key}`))}</option>`).join("")}
         </select>
         <button type="button" data-atlas="generate">${escapeHtml(t("generate"))}</button>
       </div>
       <div class="atlas-group">
+        <h3 class="atlas-heading">${escapeHtml(t("panelImage"))}</h3>
         <label class="file-button"><span>${escapeHtml(t(current.imageId ? "replaceMapImage" : "uploadMapImage"))}</span><input type="file" accept="image/*" data-atlas="image" /></label>
         ${current.imageId ? `<button type="button" data-atlas="from-image">${escapeHtml(t("biomesFromImage"))}</button>` : ""}
         ${current.imageId ? `<button type="button" data-atlas="remove-image">${escapeHtml(t("removeImage"))}</button>` : ""}
         ${current.imageId ? `<label>${escapeHtml(t("paintOpacity"))} <input type="range" min="0" max="100" value="${Math.round(current.paintOpacity * 100)}" data-atlas="opacity" /></label>` : ""}
       </div>
-      <div class="atlas-group">
-        <button type="button" data-atlas="undo" title="${escapeHtml(t("undo"))}" ${(undoStacks.get(current.id) || []).length ? "" : "disabled"}>↶</button>
-        <button type="button" data-atlas="zoom-out" aria-label="${escapeHtml(t("zoomOut"))}">−</button>
-        <button type="button" data-atlas="zoom-in" aria-label="${escapeHtml(t("zoomIn"))}">+</button>
-        <button type="button" data-atlas="fit">${escapeHtml(t("zoomFit"))}</button>
-      </div>`;
+      `;
     toolbar.querySelector('[data-atlas="sheet"]').value = current.id;
     helpEl.textContent = t(tool === "river" ? `help_river_${riverMode}` : `help_${tool}`);
     viewEl.dataset.tool = tool;
@@ -2603,10 +2627,34 @@ const Atlas = (() => {
   }
 
   function setOpen(value) {
+    if (value && !open) shellHadHiddenMenu = shell.classList.contains("sidebar-hidden");
     open = value;
     viewEl.hidden = !value;
     document.querySelector("#canvas-viewport").hidden = value;
     document.body.classList.toggle("atlas-open", value);
+    // The ecosystem maps keep their own menu setting.
+    shell.classList.toggle("sidebar-hidden", value ? !layout.menu : shellHadHiddenMenu);
+    applyLayout();
+  }
+
+  function applyLayout() {
+    viewEl.classList.toggle("panel-hidden", !layout.panel);
+    viewEl.querySelector("#atlas-show-menu").hidden = layout.menu;
+    viewEl.querySelector("#atlas-show-panel").hidden = layout.panel;
+  }
+
+  function setLayout(key, value) {
+    layout[key] = value;
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+    } catch (error) {
+      // not remembered
+    }
+    if (key === "menu") shell.classList.toggle("sidebar-hidden", !value);
+    applyLayout();
+    // The viewport changed size: fit the map to it again.
+    views.set(sheet().id, fitView(sheet()));
+    applyView();
   }
 
   function openAtlas(id = "world") {
@@ -2675,6 +2723,27 @@ const Atlas = (() => {
   }
 
   // ---------- Events ----------
+
+  viewport.insertAdjacentHTML(
+    "beforeend",
+    `<button id="atlas-show-menu" class="edge-toggle edge-left" type="button" hidden>» <span data-i18n="showLeft">${escapeHtml(t("showLeft"))}</span></button>` +
+      `<button id="atlas-show-panel" class="edge-toggle edge-right" type="button" hidden><span data-i18n="atlasPanel">${escapeHtml(t("atlasPanel"))}</span> «</button>`,
+  );
+  viewport.querySelector("#atlas-show-menu").addEventListener("click", () => setLayout("menu", true));
+  viewport.querySelector("#atlas-show-panel").addEventListener("click", () => setLayout("panel", true));
+  // The menu's own Hide button hides it for the atlas while the atlas is open.
+  document.querySelector("#hide-left").addEventListener(
+    "click",
+    (event) => {
+      if (!open) return;
+      event.stopImmediatePropagation();
+      setLayout("menu", false);
+    },
+    true,
+  );
+  ["pointerdown", "click"].forEach((type) =>
+    viewport.querySelectorAll(".edge-toggle").forEach((button) => button.addEventListener(type, (event) => event.stopPropagation())),
+  );
 
   viewport.addEventListener("pointerdown", startGesture);
   viewport.addEventListener("pointermove", moveGesture);
@@ -2764,7 +2833,8 @@ const Atlas = (() => {
       renameBiome(BIOMES[brushCode].key);
     } else if (action === "from-image") {
       askImageColors();
-    } else if (action === "rivers-from-mountains") {
+    } else if (action === "hide-panel") setLayout("panel", false);
+    else if (action === "rivers-from-mountains") {
       riversFromMountains();
     } else if (action === "poles") {
       addPoles();
@@ -2896,6 +2966,7 @@ const Atlas = (() => {
     encode,
     decode,
     // for tests
+    _layout: () => ({ ...layout }),
     _state: () => ({ sheetId, tool, brushCode, brushSize, template, keepWater, snowyPeaks, riverMode, riverWidth }),
     _tools: { latitudeOf, windBand, styleOf, applyShape, applyRange, riverFromClick, riversFromMountains, addPoles, climateBiomes, clipRivers, onWorld, smoothPath, simplifyPath },
   };

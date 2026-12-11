@@ -1359,11 +1359,50 @@ button:hover,
 }
 
 /* ---------- World map and regions (atlas.js) ---------- */
+/* The map fills the room; its tools are in a panel on the right. */
 .atlas-view {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: minmax(0, 1fr);
   min-height: 360px;
   background: #f3efe3;
+}
+
+.atlas-view.panel-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.atlas-view.panel-hidden .atlas-toolbar {
+  display: none;
+}
+
+.atlas-view .edge-right {
+  inset-inline-end: 14px;
+}
+
+.atlas-view.panel-hidden .edge-right {
+  display: block;
+}
+
+.atlas-view .edge-toggle[hidden] {
+  display: none;
+}
+
+body.atlas-open .topbar {
+  padding-block: 8px;
+}
+
+body.atlas-open .topbar-controls {
+  flex-direction: row;
+  align-items: center;
+}
+
+body.atlas-open .topbar .views-menu {
+  align-self: center;
+}
+
+body.atlas-open #map-summary {
+  display: none;
 }
 
 .atlas-view[hidden],
@@ -1372,14 +1411,33 @@ button:hover,
 }
 
 .atlas-toolbar {
+  grid-row: 1;
+  grid-column: 2;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-inline-start: 1px solid #d8ccb6;
+  background: #fffaf0;
+  font-size: 13px;
+}
+
+.atlas-viewport {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.atlas-panel-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
   align-items: center;
   padding: 8px 14px;
   border-bottom: 1px solid #d8ccb6;
   background: #fffaf0;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .atlas-group {
@@ -1387,6 +1445,49 @@ button:hover,
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid #ece3d1;
+}
+
+.atlas-heading {
+  flex-basis: 100%;
+  margin: 0;
+  color: #6b5d45;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.atlas-group > select,
+.atlas-group > label:not(.atlas-check):not(.atlas-hints-toggle):not(.file-button) {
+  flex: 1 1 100%;
+}
+
+.atlas-group label select,
+.atlas-group label input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.atlas-group [data-atlas="sheet"] {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.atlas-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.atlas-tools .atlas-heading {
+  grid-column: 1 / -1;
+}
+
+.atlas-toolbar .atlas-tools button {
+  padding: 6px 8px;
+  text-align: start;
+  line-height: 1.2;
 }
 
 .atlas-group[hidden] {
@@ -1757,4 +1858,20 @@ button:hover,
 
 .atlas-tab span {
   margin-inline-end: 2px;
+}
+
+/* Narrow screens: the map tools go under the map. */
+@media (max-width: 760px) {
+  .atlas-view {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(420px, 1fr) auto;
+  }
+
+  .atlas-toolbar {
+    grid-row: 2;
+    grid-column: 1;
+    max-height: 50vh;
+    border-inline-start: 0;
+    border-top: 1px solid #d8ccb6;
+  }
 }
