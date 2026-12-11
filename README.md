@@ -188,6 +188,14 @@ view, tools, the chosen tool's settings, climate and landscape, generate, map im
 menu is hidden while the world map is open. **» Menu** on the map's edge brings the menu back;
 **»** in the panel hides the panel for even more room (**Map tools «** brings it back). Both
 choices are remembered on this device; the ecosystem maps keep their own menu setting.
+**⛶** in the panel opens the **full-screen editor**: only the map and its tools, over the whole
+window (and the whole screen where the browser allows it); **✕** or Esc leaves it. The panel can
+still be hidden there. The **Biomes ▾** legend folds to its title with a click, and stays folded.
+
+**Brushes** at the top of the panel are one click per biome (mountains, forests, savanna, desert,
+ice and snow, wetland and the rest, with your own names), plus **River** and, in regions,
+**Sea ice**. A biome brush paints with **Paint**, or with **Fill** or **Natural shape** if one of
+those is chosen.
 
 - **Paint** with a biome brush (Alt+click picks the biome under the pointer), or **Fill** a connected
   area. 15 biomes: ocean, lake, ice, tundra, boreal forest, temperate forest, temperate rainforest,
@@ -226,7 +234,13 @@ choices are remembered on this device; the ecosystem maps keep their own menu se
   or make a new one. Its **habitat type** is filled in from the biome under the pin (and its
   **location** from the region), where those are still empty. Click a pin to open its ecosystem.
   A map has one pin per world or region map; the most detailed one counts for the hints below.
-- Drag (or the middle mouse button) moves the map, the wheel zooms, ↶ / Ctrl+Z undoes.
+- **✦ Symbol** places a landmark drawn in ink: volcano, geyser, hot spring, cave, waterfall, reef,
+  giant tree, oasis, crater, nesting ground, fossil site or spring. **Symbol size** sets how big
+  (in map cells, so it grows with the map when you zoom). Drag a symbol to move it, right-click to
+  remove it. A new region takes the symbols inside its rectangle.
+- Drag (or the middle mouse button) moves the map; the wheel, a trackpad pinch and **+ / −** zoom
+  smoothly toward the pointer. **↶** / Ctrl+Z undoes and **↷** / Ctrl+Y (or Ctrl+Shift+Z) redoes,
+  also while a slider or list in the panel has the focus; a new edit clears what could be redone.
 
 ### Making landscapes
 

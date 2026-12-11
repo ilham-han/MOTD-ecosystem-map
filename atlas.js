@@ -13,7 +13,7 @@
  *   { world: sheet, regions: [sheet], biomeNames: { biomeKey: name } }
  *   sheet = { id, name, w, h, cells, labels: [{ id, x, y, text, size }], pins: [{ id, x, y, mapId }],
  *             rivers: [{ id, points: [[x, y]…], width }], imageId, paintOpacity, parentId?, bounds?, hints?,
- *             style?, decor? }
+ *             symbols: [{ id, x, y, kind, size }], style?, decor? }
  *   (x, y in cells; a region is cut from its parent sheet, the world or another region, and bounds
  *   is its part of the parent, in the parent's cells.)
  * cells is run-length text: "code*count.code*count…", code = index in BIOMES.
@@ -85,19 +85,23 @@ const Atlas = (() => {
   let snowyPeaks = false;
   let riverMode = "auto"; // auto: click a source, the river finds the sea; draw: drag it by hand
   let riverWidth = 3; // 1–5
+  let symbolKind = "volcano";
+  let symbolSize = 5; // cells
   let template = "continents";
   let gesture = null;
   let pendingPin = null;
   let lastLabelClick = { id: "", at: 0 };
   const views = new Map(); // sheet id -> { scale, x, y }, not saved
   const undoStacks = new Map(); // sheet id -> [snapshot]
+  const redoStacks = new Map(); // sheet id -> [snapshot], emptied by a new edit
   const decoded = new Map(); // sheet id -> { source, cells }
   let drawn = ""; // what the canvas shows: sheet id + cells text + language
   // The map takes the room: the left menu is hidden while the atlas is open (unless shown again),
   // and the tools sit in a panel on the right that can be hidden too. Remembered on this device.
   const LAYOUT_KEY = "motd-atlas-layout";
   const shell = document.querySelector(".app-shell");
-  let layout = { menu: false, panel: true };
+  let layout = { menu: false, panel: true, legend: true };
+  let focus = false; // full-screen editor: only the map and its tools
   try {
     layout = { ...layout, ...JSON.parse(localStorage.getItem(LAYOUT_KEY) || "{}") };
   } catch (error) {
@@ -172,6 +176,16 @@ const Atlas = (() => {
           ...(Number.isInteger(pin.mapIndex) ? { mapIndex: pin.mapIndex } : { mapId: text(pin.mapId) }),
         })),
       rivers: normalizeRivers(source.rivers, w, h),
+      symbols: (Array.isArray(source.symbols) ? source.symbols : [])
+        .filter((symbol) => symbol && SYMBOL_KINDS.includes(symbol.kind))
+        .slice(0, 2000)
+        .map((symbol) => ({
+          id: text(symbol.id) || createId(),
+          x: round2(clampNumber(symbol.x, 0, w, w / 2)),
+          y: round2(clampNumber(symbol.y, 0, h, h / 2)),
+          kind: symbol.kind,
+          size: round2(clampNumber(symbol.size, 1, 30, 5)),
+        })),
       imageId: text(source.imageId),
       paintOpacity: clampNumber(source.paintOpacity, 0, 1, 1),
     };
@@ -313,6 +327,7 @@ const Atlas = (() => {
     // Saved by the first version of the switch: hintsOff: true is hints: "off".
     [atlas.world, ...atlas.regions].forEach((current) => {
       if (!Array.isArray(current.rivers)) current.rivers = []; // saved before rivers
+      if (!Array.isArray(current.symbols)) current.symbols = []; // saved before symbols
       if (!("hintsOff" in current)) return;
       if (current.hintsOff === true && !current.hints) current.hints = "off";
       delete current.hintsOff;
@@ -345,26 +360,44 @@ const Atlas = (() => {
   }
 
   function snapshot(current = sheet()) {
-    return JSON.stringify({ w: current.w, h: current.h, cells: current.cells, labels: current.labels, pins: current.pins, rivers: current.rivers, imageId: current.imageId, paintOpacity: current.paintOpacity });
+    return JSON.stringify({ w: current.w, h: current.h, cells: current.cells, labels: current.labels, pins: current.pins, rivers: current.rivers, symbols: current.symbols, imageId: current.imageId, paintOpacity: current.paintOpacity });
+  }
+
+  function pushTo(stacks, current, state) {
+    const stack = stacks.get(current.id) || [];
+    stack.push(state);
+    if (stack.length > MAX_UNDO) stack.shift();
+    stacks.set(current.id, stack);
   }
 
   function pushUndo(current = sheet()) {
-    const stack = undoStacks.get(current.id) || [];
-    stack.push(snapshot(current));
-    if (stack.length > MAX_UNDO) stack.shift();
-    undoStacks.set(current.id, stack);
+    pushTo(undoStacks, current, snapshot(current));
+    redoStacks.delete(current.id);
   }
 
-  function undo() {
-    const current = sheet();
-    const stack = undoStacks.get(current.id) || [];
-    const previous = stack.pop();
-    if (!previous) return;
+  function restore(current, state) {
     const before = `${current.w}x${current.h}`;
-    Object.assign(current, JSON.parse(previous));
+    Object.assign(current, JSON.parse(state));
     if (before !== `${current.w}x${current.h}`) views.delete(current.id);
     changed();
     renderAll(true);
+  }
+
+  // Ctrl+Z goes back one edit, Ctrl+Y (or Ctrl+Shift+Z) forward again.
+  function undo() {
+    const current = sheet();
+    const previous = (undoStacks.get(current.id) || []).pop();
+    if (!previous) return;
+    pushTo(redoStacks, current, snapshot(current));
+    restore(current, previous);
+  }
+
+  function redo() {
+    const current = sheet();
+    const next = (redoStacks.get(current.id) || []).pop();
+    if (!next) return;
+    pushTo(undoStacks, current, snapshot(current));
+    restore(current, next);
   }
 
   // ---------- Drawing ----------
@@ -1039,17 +1072,56 @@ const Atlas = (() => {
     stage.style.setProperty("--atlas-inverse", String(1 / view.scale));
   }
 
-  function zoomAt(scale, clientX, clientY) {
+  // Zooming glides to the new scale over a few frames, keeping the point under the pointer still.
+  // Wheel turns add up while it glides, so a fast scroll or a trackpad pinch stays smooth.
+  let glide = null; // { target, x, y, frame }
+
+  const clampScale = (scale) => Math.min(8, Math.max(0.05, scale));
+
+  function zoomTo(view, next, x, y) {
+    view.x = x - ((x - view.x) * next) / view.scale;
+    view.y = y - ((y - view.y) * next) / view.scale;
+    view.scale = next;
+  }
+
+  function zoomAt(scale, clientX, clientY, smooth = true) {
     const view = viewOf();
     const box = viewport.getBoundingClientRect();
     const x = clientX === undefined ? box.width / 2 : clientX - box.left;
     const y = clientY === undefined ? box.height / 2 : clientY - box.top;
-    const next = Math.min(8, Math.max(0.05, scale));
-    view.x = x - ((x - view.x) * next) / view.scale;
-    view.y = y - ((y - view.y) * next) / view.scale;
-    view.scale = next;
-    applyView();
+    const target = clampScale(scale);
+    if (!smooth || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (glide) cancelAnimationFrame(glide.frame);
+      glide = null;
+      zoomTo(view, target, x, y);
+      applyView();
+      return;
+    }
+    if (glide) {
+      glide.target = target;
+      glide.x = x;
+      glide.y = y;
+      return;
+    }
+    glide = { target, x, y, frame: 0 };
+    const step = () => {
+      const current = viewOf();
+      const gap = Math.log(glide.target / current.scale);
+      if (Math.abs(gap) < 0.002) {
+        zoomTo(current, glide.target, glide.x, glide.y);
+        applyView();
+        glide = null;
+        return;
+      }
+      zoomTo(current, current.scale * Math.exp(gap * 0.28), glide.x, glide.y);
+      applyView();
+      glide.frame = requestAnimationFrame(step);
+    };
+    glide.frame = requestAnimationFrame(step);
   }
+
+  // Where a glide is heading, for adding more wheel turns to it.
+  const zoomTarget = () => (glide ? glide.target : viewOf().scale);
 
   function toCell(clientX, clientY) {
     const view = viewOf();
@@ -1077,6 +1149,12 @@ const Atlas = (() => {
       const count = pinned.size ? ` <small aria-label="${escapeHtml(t("regionPins", { count: pinned.size }))}">📍${pinned.size}</small>` : "";
       parts.push(
         `<button type="button" class="atlas-region" data-region="${escapeHtml(region.id)}" style="left:${x * PX}px;top:${y * PX}px;width:${w * PX}px;height:${h * PX}px" title="${escapeHtml(t("openRegion", { name: region.name }))}"><span>${escapeHtml(region.name)}${count}${hintsMark(region, atlas)}</span></button>`,
+      );
+    });
+    const symbolInk = rgb(INK[styleOf(current)] || [45, 40, 32]);
+    current.symbols.forEach((symbol) => {
+      parts.push(
+        `<div class="atlas-symbol" data-symbol="${escapeHtml(symbol.id)}" title="${escapeHtml(t(`sym_${symbol.kind}`))}" style="left:${symbol.x * PX}px;top:${symbol.y * PX}px;width:${symbol.size * PX}px;height:${symbol.size * PX}px;color:${symbolInk}">${symbolSvg(symbol.kind)}</div>`,
       );
     });
     current.labels.forEach((label) => {
@@ -1208,7 +1286,13 @@ const Atlas = (() => {
     });
     const used = BIOMES.map((biome, code) => ({ ...biome, code })).filter((biome) => biome.code !== OCEAN && counts[biome.code]);
     legendEl.hidden = !used.length;
-    legendEl.innerHTML = `<strong>${escapeHtml(t("biomes"))}</strong>${used
+    legendEl.classList.toggle("is-folded", !layout.legend);
+    const head = `<button type="button" class="atlas-legend-head" data-legend-toggle aria-expanded="${layout.legend}" title="${escapeHtml(t("legendToggle"))}">${escapeHtml(t("biomes"))} <span aria-hidden="true">${layout.legend ? "▾" : "▸"}</span></button>`;
+    if (!layout.legend) {
+      legendEl.innerHTML = head;
+      return;
+    }
+    legendEl.innerHTML = `${head}${used
       .map(
         (biome) =>
           `<button type="button" class="atlas-legend-item" data-rename-biome="${biome.key}" title="${escapeHtml(t("renameBiome"))}"><i style="background:rgb(${biome.color.join(",")})"></i>${escapeHtml(biomeName(biome.key))}</button>`,
@@ -1226,6 +1310,7 @@ const Atlas = (() => {
     ["range", "⛰"],
     ["river", "〰"],
     ["seaice", "🧊"],
+    ["symbol", "✦"],
     ["label", "A"],
     ["region", "▭"],
     ["pin", "📍"],
@@ -1254,7 +1339,10 @@ const Atlas = (() => {
     toolbar.innerHTML = `
       <div class="atlas-panel-head">
         <strong>${escapeHtml(t("atlasPanel"))}</strong>
+        <div>
+        <button type="button" data-atlas="focus" aria-pressed="${focus}" title="${escapeHtml(t(focus ? "exitFocus" : "focusMode"))}" aria-label="${escapeHtml(t(focus ? "exitFocus" : "focusMode"))}">${focus ? "✕" : "⛶"}</button>
         <button type="button" data-atlas="hide-panel" title="${escapeHtml(t("hidePanel"))}" aria-label="${escapeHtml(t("hidePanel"))}">»</button>
+        </div>
       </div>
       <div class="atlas-group">
         <h3 class="atlas-heading">${escapeHtml(t("panelMap"))}</h3>
@@ -1269,9 +1357,14 @@ const Atlas = (() => {
       </div>
       <div class="atlas-group atlas-view-group">
         <button type="button" data-atlas="undo" title="${escapeHtml(t("undo"))}" aria-label="${escapeHtml(t("undo"))}" ${undoable ? "" : "disabled"}>↶</button>
+        <button type="button" data-atlas="redo" title="${escapeHtml(t("redo"))}" aria-label="${escapeHtml(t("redo"))}" ${(redoStacks.get(current.id) || []).length ? "" : "disabled"}>↷</button>
         <button type="button" data-atlas="zoom-out" aria-label="${escapeHtml(t("zoomOut"))}">−</button>
         <button type="button" data-atlas="zoom-in" aria-label="${escapeHtml(t("zoomIn"))}">+</button>
         <button type="button" data-atlas="fit">${escapeHtml(t("zoomFit"))}</button>
+      </div>
+      <div class="atlas-group atlas-brushes">
+        <h3 class="atlas-heading">${escapeHtml(t("panelBrushes"))}</h3>
+        ${brushButtons(atlas, inRegion)}
       </div>
       <div class="atlas-group atlas-tools" role="radiogroup" aria-label="${escapeHtml(t("atlasTools"))}">
         <h3 class="atlas-heading">${escapeHtml(t("atlasTools"))}</h3>
@@ -1286,16 +1379,20 @@ const Atlas = (() => {
         <h3 class="atlas-heading">${escapeHtml(t("panelOptions"))}</h3>
         ${
           usesBiome
-            ? `<label>${escapeHtml(t("biome"))}
-          <select data-atlas="biome">${BIOMES.map((biome, code) => `<option value="${code}" ${code === brushCode ? "selected" : ""}>${escapeHtml(biomeName(biome.key, atlas))}</option>`).join("")}</select>
-        </label>
-        <span class="atlas-swatch" style="background:rgb(${BIOMES[brushCode].color.join(",")})"></span>
+            ? `<span class="atlas-current-biome"><span class="atlas-swatch" style="background:rgb(${BIOMES[brushCode].color.join(",")})"></span> ${escapeHtml(biomeName(BIOMES[brushCode].key, atlas))}</span>
         <button type="button" data-atlas="rename-biome" title="${escapeHtml(t("renameBiome"))}" aria-label="${escapeHtml(t("renameBiome"))}">✎</button>`
             : ""
         }
         ${usesSize ? `<label>${escapeHtml(t(tool === "range" ? "rangeWidth" : "brushSize"))} <input type="range" min="1" max="16" value="${brushSize}" data-atlas="brush" /></label>` : ""}
         ${usesKeep ? `<label class="atlas-check" title="${escapeHtml(t("keepWaterHelp"))}"><input type="checkbox" data-atlas="keep-water" ${keepWater ? "checked" : ""} /> ${escapeHtml(t("keepWater"))}</label>` : ""}
         ${tool === "range" ? `<label class="atlas-check"><input type="checkbox" data-atlas="snowy" ${snowyPeaks ? "checked" : ""} /> ${escapeHtml(t("snowyPeaks"))}</label>` : ""}
+      </div>
+      <div class="atlas-group" ${tool === "symbol" ? "" : "hidden"}>
+        <h3 class="atlas-heading">${escapeHtml(t("tool_symbol"))}</h3>
+        <div class="atlas-symbol-picker" role="radiogroup" aria-label="${escapeHtml(t("tool_symbol"))}">
+          ${SYMBOL_KINDS.map((kind) => `<button type="button" role="radio" aria-checked="${kind === symbolKind}" data-symbol-kind="${kind}" title="${escapeHtml(t(`sym_${kind}`))}">${symbolSvg(kind)}<span>${escapeHtml(t(`sym_${kind}`))}</span></button>`).join("")}
+        </div>
+        <label>${escapeHtml(t("symbolSize"))} <input type="range" min="2" max="16" value="${symbolSize}" data-atlas="symbol-size" /></label>
       </div>
       <div class="atlas-group" ${tool === "river" ? "" : "hidden"}>
         <h3 class="atlas-heading">${escapeHtml(t("tool_river"))}</h3>
@@ -1329,6 +1426,19 @@ const Atlas = (() => {
     toolbar.querySelector('[data-atlas="sheet"]').value = current.id;
     helpEl.textContent = t(tool === "river" ? `help_river_${riverMode}` : `help_${tool}`);
     viewEl.dataset.tool = tool;
+  }
+
+  // Quick brushes: every biome (with the project's names), plus rivers and, in regions, sea ice.
+  // A biome brush paints with the Paint tool, or with Fill or Natural shape if one is chosen.
+  function brushButtons(atlas, inRegion) {
+    const biomeTool = tool === "paint" || tool === "fill" || tool === "shape";
+    const buttons = BIOMES.map((biome, code) => {
+      const on = biomeTool && code === brushCode;
+      return `<button type="button" data-brush="${biome.key}" aria-pressed="${on}" title="${escapeHtml(biomeName(biome.key, atlas))}"><i style="background:rgb(${biome.color.join(",")})"></i><span>${escapeHtml(biomeName(biome.key, atlas))}</span></button>`;
+    });
+    buttons.push(`<button type="button" data-brush-tool="river" aria-pressed="${tool === "river"}"><i class="is-river"></i><span>${escapeHtml(t("tool_river"))}</span></button>`);
+    if (inRegion) buttons.push(`<button type="button" data-brush-tool="seaice" aria-pressed="${tool === "seaice"}"><i class="is-seaice"></i><span>${escapeHtml(t("tool_seaice"))}</span></button>`);
+    return buttons.join("");
   }
 
   // A region's map style, and its compass rose and frame.
@@ -1487,6 +1597,9 @@ const Atlas = (() => {
         .filter((label) => label.x >= bounds.x && label.x <= bounds.x + bounds.w && label.y >= bounds.y && label.y <= bounds.y + bounds.h)
         .map((label) => ({ ...label, id: createId(), x: ((label.x - bounds.x) / bounds.w) * w, y: ((label.y - bounds.y) / bounds.h) * h }));
       region.rivers = clipRivers(world.rivers, bounds, w, h);
+      region.symbols = world.symbols
+        .filter((symbol) => symbol.x >= bounds.x && symbol.x <= bounds.x + bounds.w && symbol.y >= bounds.y && symbol.y <= bounds.y + bounds.h)
+        .map((symbol) => ({ ...symbol, id: createId(), x: round2(((symbol.x - bounds.x) / bounds.w) * w), y: round2(((symbol.y - bounds.y) / bounds.h) * h) }));
       const worldImage = imageSrc(world.imageId);
       if (worldImage) region.imageId = (await cropImage(worldImage, world, bounds)) || "";
       region.paintOpacity = world.paintOpacity;
@@ -2405,6 +2518,38 @@ const Atlas = (() => {
     });
   }
 
+  // ---------- Symbols ----------
+
+  // Landmarks placed on a map, drawn in ink like the illustrated styles (24×24 icons). The outline
+  // takes the ink colour (currentColor); the fills are fixed.
+  const SYMBOLS = {
+    volcano: '<path d="M2 21 9 8h6l7 13Z" fill="#8c7d6c"/><path d="M9 8l2 4 2-3 2-1" fill="#d9542b"/><path d="M10 6c-1-2 1-3 0-5M14 6c1-2-1-3 0-5"/>',
+    geyser: '<path d="M3 21q9-6 18 0Z" fill="#b9a98a"/><path d="M12 17V7M9 10q3-8 6 0" stroke="#3f7fb0" stroke-width="1.8"/>',
+    hotSpring: '<ellipse cx="12" cy="18" rx="8.5" ry="3.5" fill="#7cc4c0"/><path d="M8 13c-2-3 2-4 0-7M12 13c-2-3 2-4 0-7M16 13c-2-3 2-4 0-7"/>',
+    cave: '<path d="M2 21Q4 6 12 5q8 1 10 16Z" fill="#9a8c78"/><path d="M8 21q0-9 4-9t4 9Z" fill="#2b241c"/>',
+    waterfall: '<path d="M3 4h10v17H3Z" fill="#9a8c78"/><path d="M13 5q2 1 2 5v10" stroke="#3f7fb0" stroke-width="2.4"/><path d="M11 21q5-4 11 0Z" fill="#9fd0e6"/>',
+    reef: '<path d="M3 21h18"/><path d="M12 21v-8m0 2-4-4V8m4 6 4-4V7M8 11 6 9m10 1 2-2" stroke="#d8604f" stroke-width="2"/>',
+    giantTree: '<path d="M10.5 21v-8h3v8Z" fill="#6b4a2e"/><circle cx="12" cy="9" r="7" fill="#3f8a4a"/><path d="M8 9q4 3 8 0"/>',
+    oasis: '<ellipse cx="12" cy="19" rx="9" ry="2.6" fill="#6cb6d6"/><path d="M12 18q-1-7 0-11"/><path d="M12 7Q7 5 4 9m8-2q5-2 8 2M12 7Q9 3 6 4m6 3q3-4 6-3" stroke="#3f8a4a" stroke-width="1.8"/>',
+    crater: '<ellipse cx="12" cy="14" rx="9.5" ry="6" fill="#c9b893"/><ellipse cx="12" cy="14.6" rx="5.6" ry="3.3" fill="#8f7d5e"/>',
+    nest: '<path d="M3 14q9 10 18 0Z" fill="#a9824f"/><path d="M5 16l3-1m11 1-3-1"/><ellipse cx="9.5" cy="12.6" rx="2.3" ry="2.9" fill="#f2ead8"/><ellipse cx="14.5" cy="12.6" rx="2.3" ry="2.9" fill="#f2ead8"/>',
+    fossil: '<path d="M7 8.5 17 15.5" stroke-width="3.6"/><path d="M7 8.5 17 15.5" stroke="#efe6cf" stroke-width="2"/><circle cx="5.5" cy="6.5" r="2" fill="#efe6cf"/><circle cx="8" cy="5.6" r="1.8" fill="#efe6cf"/><circle cx="18.5" cy="17.5" r="2" fill="#efe6cf"/><circle cx="16" cy="18.4" r="1.8" fill="#efe6cf"/>',
+    spring: '<path d="M12 3q6 8 6 12a6 6 0 0 1-12 0q0-4 6-12Z" fill="#7fbfe0"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/>',
+  };
+  const SYMBOL_KINDS = Object.keys(SYMBOLS);
+
+  function symbolSvg(kind) {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${SYMBOLS[kind] || ""}</g></svg>`;
+  }
+
+  function placeSymbol(point) {
+    const current = sheet();
+    pushUndo(current);
+    current.symbols.push({ id: createId(), x: round2(point.x), y: round2(point.y), kind: symbolKind, size: symbolSize });
+    changed();
+    renderAll();
+  }
+
   // ---------- Pointer ----------
 
   function startGesture(event) {
@@ -2413,7 +2558,7 @@ const Atlas = (() => {
     const current = sheet();
     const target = event.target;
     const point = toCell(event.clientX, event.clientY);
-    if (event.button === 0 && target.closest("[data-rename-biome]")) return; // a click on the legend
+    if (event.button === 0 && target.closest("[data-rename-biome], [data-legend-toggle]")) return; // a click on the legend
     const panning = event.button === 1 || tool === "move" || event.target.closest(".atlas-legend");
     event.preventDefault();
     viewport.setPointerCapture(event.pointerId);
@@ -2421,6 +2566,14 @@ const Atlas = (() => {
     const view = viewOf();
     const state = { moved: false, startView: { ...view }, start, point, target, pointerId: event.pointerId };
 
+    const symbolEl = target.closest(".atlas-symbol");
+    if (symbolEl && tool === "symbol") {
+      const symbol = current.symbols.find((entry) => entry.id === symbolEl.dataset.symbol);
+      if (symbol) {
+        gesture = { kind: "symbol", symbol, offset: { x: symbol.x - point.x, y: symbol.y - point.y }, ...state, undone: false };
+        return;
+      }
+    }
     const labelEl = target.closest(".atlas-label");
     if (labelEl && tool === "label") {
       const label = current.labels.find((entry) => entry.id === labelEl.dataset.label);
@@ -2513,6 +2666,18 @@ const Atlas = (() => {
       }
       gesture.last = point;
       drawRect(current, gesture.cells, box.x0 - 7, box.y0 - 7, box.x1 + 7, box.y1 + 7);
+    } else if (gesture.kind === "symbol" && gesture.moved) {
+      if (!gesture.undone) {
+        pushUndo(current);
+        gesture.undone = true;
+      }
+      gesture.symbol.x = round2(Math.min(current.w, Math.max(0, point.x + gesture.offset.x)));
+      gesture.symbol.y = round2(Math.min(current.h, Math.max(0, point.y + gesture.offset.y)));
+      const element = overlay.querySelector(`[data-symbol="${CSS.escape(gesture.symbol.id)}"]`);
+      if (element) {
+        element.style.left = `${gesture.symbol.x * PX}px`;
+        element.style.top = `${gesture.symbol.y * PX}px`;
+      }
     } else if (gesture.kind === "range") {
       gesture.to = { x: Math.min(current.w, Math.max(0, point.x)), y: Math.min(current.h, Math.max(0, point.y)) };
       gesture.preview.firstElementChild.setAttribute("points", `${gesture.from.x},${gesture.from.y} ${gesture.to.x},${gesture.to.y}`);
@@ -2549,6 +2714,10 @@ const Atlas = (() => {
       changed();
       renderLegend();
       renderToolbar();
+      return;
+    }
+    if (done.kind === "symbol") {
+      if (done.moved) changed();
       return;
     }
     if (done.kind === "label") {
@@ -2616,6 +2785,8 @@ const Atlas = (() => {
       askPin(done.point);
     } else if (tool === "river" && riverMode === "auto") {
       riverFromClick(done.point);
+    } else if (tool === "symbol") {
+      placeSymbol(done.point);
     }
   }
 
@@ -2637,13 +2808,45 @@ const Atlas = (() => {
     applyLayout();
   }
 
+  // The full-screen editor: only the map and its tools, over the whole window (and the whole
+  // screen where the browser allows it). Esc leaves it.
+  let fullScreenAsked = false;
+  function setFocus(value) {
+    if (value === focus) return;
+    focus = value;
+    document.body.classList.toggle("atlas-focus", value);
+    if (value && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      fullScreenAsked = true;
+      document.documentElement.requestFullscreen().catch(() => {
+        fullScreenAsked = false;
+      });
+    } else if (!value && fullScreenAsked && document.fullscreenElement) {
+      fullScreenAsked = false;
+      document.exitFullscreen().catch(() => {});
+    }
+    applyLayout();
+    renderToolbar();
+    requestAnimationFrame(() => {
+      views.set(sheet().id, fitView(sheet()));
+      applyView();
+    });
+  }
+
+  document.addEventListener("fullscreenchange", () => {
+    // Esc in the browser's full screen leaves the editor too.
+    if (!document.fullscreenElement && fullScreenAsked) {
+      fullScreenAsked = false;
+      setFocus(false);
+    }
+  });
+
   function applyLayout() {
     viewEl.classList.toggle("panel-hidden", !layout.panel);
-    viewEl.querySelector("#atlas-show-menu").hidden = layout.menu;
+    viewEl.querySelector("#atlas-show-menu").hidden = layout.menu || focus;
     viewEl.querySelector("#atlas-show-panel").hidden = layout.panel;
   }
 
-  function setLayout(key, value) {
+  function setLayout(key, value, refit = true) {
     layout[key] = value;
     try {
       localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
@@ -2652,6 +2855,7 @@ const Atlas = (() => {
     }
     if (key === "menu") shell.classList.toggle("sidebar-hidden", !value);
     applyLayout();
+    if (!refit) return;
     // The viewport changed size: fit the map to it again.
     views.set(sheet().id, fitView(sheet()));
     applyView();
@@ -2668,6 +2872,7 @@ const Atlas = (() => {
 
   function close() {
     if (!open) return;
+    setFocus(false);
     setOpen(false);
     gesture = null;
   }
@@ -2752,6 +2957,11 @@ const Atlas = (() => {
   viewport.addEventListener("lostpointercapture", (event) => endGesture({ pointerId: event.pointerId, type: "lostpointercapture" }));
   viewport.addEventListener("dragstart", (event) => event.preventDefault());
   legendEl.addEventListener("click", (event) => {
+    if (event.target.closest("[data-legend-toggle]")) {
+      setLayout("legend", !layout.legend, false);
+      renderLegend();
+      return;
+    }
     const button = event.target.closest("[data-rename-biome]");
     if (button) renameBiome(button.dataset.renameBiome);
   });
@@ -2759,7 +2969,10 @@ const Atlas = (() => {
     "wheel",
     (event) => {
       event.preventDefault();
-      zoomAt(viewOf().scale * Math.exp(-event.deltaY * 0.0015), event.clientX, event.clientY);
+      // Lines (Firefox) and pages count as pixels; a trackpad pinch comes with Ctrl and small steps.
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1);
+      const speed = event.ctrlKey ? 0.01 : 0.0018;
+      zoomAt(zoomTarget() * Math.exp(-Math.max(-300, Math.min(300, pixels)) * speed), event.clientX, event.clientY);
     },
     { passive: false },
   );
@@ -2769,14 +2982,16 @@ const Atlas = (() => {
     const labelEl = event.target.closest(".atlas-label");
     const pinEl = event.target.closest(".atlas-pin");
     const riverEl = event.target.closest(".atlas-river");
-    if (!labelEl && !pinEl && !riverEl) return;
+    const symbolEl = event.target.closest(".atlas-symbol");
+    if (!labelEl && !pinEl && !riverEl && !symbolEl) return;
     event.preventDefault();
-    const message = labelEl ? t("removeLabelConfirm") : pinEl ? t("removePinConfirm") : t("removeRiverConfirm");
+    const message = labelEl ? t("removeLabelConfirm") : pinEl ? t("removePinConfirm") : symbolEl ? t("removeSymbolConfirm") : t("removeRiverConfirm");
     if (!window.confirm(message)) return;
     pushUndo(current);
     if (labelEl) current.labels = current.labels.filter((label) => label.id !== labelEl.dataset.label);
     if (pinEl) current.pins = current.pins.filter((pin) => pin.id !== pinEl.dataset.pin);
-    if (riverEl && !labelEl && !pinEl) current.rivers = current.rivers.filter((river) => river.id !== riverEl.dataset.river);
+    if (symbolEl && !labelEl && !pinEl) current.symbols = current.symbols.filter((symbol) => symbol.id !== symbolEl.dataset.symbol);
+    if (riverEl && !labelEl && !pinEl && !symbolEl) current.rivers = current.rivers.filter((river) => river.id !== riverEl.dataset.river);
     changed();
     renderAll();
   });
@@ -2790,10 +3005,28 @@ const Atlas = (() => {
       renderToolbar();
       return;
     }
+    if (button.dataset.brush) {
+      brushCode = CODE[button.dataset.brush];
+      if (tool !== "paint" && tool !== "fill" && tool !== "shape") tool = "paint";
+      renderToolbar();
+      return;
+    }
+    if (button.dataset.brushTool) {
+      tool = button.dataset.brushTool;
+      renderToolbar();
+      return;
+    }
+    if (button.dataset.symbolKind) {
+      symbolKind = button.dataset.symbolKind;
+      renderToolbar();
+      return;
+    }
     const action = button.dataset.atlas;
     if (action === "undo") undo();
-    else if (action === "zoom-in") zoomAt(viewOf().scale * 1.25);
-    else if (action === "zoom-out") zoomAt(viewOf().scale / 1.25);
+    else if (action === "redo") redo();
+    else if (action === "zoom-in") zoomAt(zoomTarget() * 1.4);
+    else if (action === "zoom-out") zoomAt(zoomTarget() / 1.4);
+    else if (action === "focus") setFocus(!focus);
     else if (action === "fit") {
       views.set(current.id, fitView(current));
       applyView();
@@ -2893,6 +3126,7 @@ const Atlas = (() => {
     const current = sheet();
     if (field.dataset.atlas === "brush") brushSize = Number(field.value);
     if (field.dataset.atlas === "river-width") riverWidth = Number(field.value);
+    if (field.dataset.atlas === "symbol-size") symbolSize = Number(field.value);
     if (field.dataset.atlas === "opacity") {
       current.paintOpacity = Number(field.value) / 100;
       canvasEl.style.opacity = String(current.paintOpacity);
@@ -2930,11 +3164,24 @@ const Atlas = (() => {
   window.addEventListener(
     "keydown",
     (event) => {
-      if (!open || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
-      if (event.target.closest && event.target.closest("input, textarea, dialog")) return;
+      if (!open) return;
+      const typing =
+        event.target.closest &&
+        (event.target.closest("textarea, dialog, [contenteditable]") ||
+          (event.target.matches("input") && !["range", "checkbox", "radio", "file", "button"].includes(event.target.type)));
+      if (typing) return;
+      if (event.key === "Escape" && focus) {
+        setFocus(false);
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      const again = key === "y" || (key === "z" && event.shiftKey);
+      if (key !== "z" && key !== "y") return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      undo();
+      if (again) redo();
+      else undo();
     },
     true,
   );
@@ -2967,7 +3214,7 @@ const Atlas = (() => {
     decode,
     // for tests
     _layout: () => ({ ...layout }),
-    _state: () => ({ sheetId, tool, brushCode, brushSize, template, keepWater, snowyPeaks, riverMode, riverWidth }),
+    _state: () => ({ sheetId, tool, brushCode, brushSize, template, keepWater, snowyPeaks, riverMode, riverWidth, symbolKind, symbolSize, focus }),
     _tools: { latitudeOf, windBand, styleOf, applyShape, applyRange, riverFromClick, riversFromMountains, addPoles, climateBiomes, clipRivers, onWorld, smoothPath, simplifyPath },
   };
 })();
